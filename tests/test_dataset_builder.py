@@ -8,9 +8,11 @@ SORTER = Path(__file__).resolve().parent.parent / "sorter"
 sys.path.insert(0, str(SORTER))
 
 from core.prompt_scrubber import PromptScrubber, parse_rules  # noqa: E402
+from core.image_index import ImageIndex, ImageRow  # noqa: E402
 from sorters.crop_tool import CropRect  # noqa: E402
+from sorters.duplicate_finder import DupSet, find_sets  # noqa: E402
 from sorters.dataset_builder import (  # noqa: E402
-    compose_caption, ensure_style_rules, mentions_text_marks, prepare_image, safe_dataset_name,
+    Composed, DatasetItem, badges, build_items, compose_caption, ensure_style_rules, mentions_text_marks, prepare_image, safe_dataset_name,
 )
 
 STYLE_RULES = "vintage => (remove)\nillustration => (remove)\nrealistic => (remove)\n" \
@@ -80,3 +82,58 @@ def test_prepare_image_cmyk_16bit_and_exif(tmp_path):
     ("name?", None), ("trail. ", None), ("CON", None), ("", None), ("  ok  ", "ok")])
 def test_safe_dataset_name(name, ok):
     assert safe_dataset_name(name) == ok
+
+
+def test_identical_copies_share_cache_and_one_is_ticked(tmp_path):
+    for d in ("a", "b"):
+        (tmp_path / d).mkdir()
+        Image.new("RGB", (64, 64), (200, 10, 10)).save(tmp_path / d / "x.png")
+    folders = [str(tmp_path / "a"), str(tmp_path / "b")]
+    idx = ImageIndex(str(tmp_path / "idx.db"))
+    idx.scan(folders)
+    rows = idx.rows(folders)
+    certain, probable = find_sets(rows, "Normal", idx.not_duplicate_pairs())
+    a, b = build_items(rows, certain, probable)
+    assert a.pixel == b.pixel
+    assert [a.ticked, b.ticked].count(True) == 1
+    loser = a if not a.ticked else b
+    assert loser.dup_kind == "near" and loser.dup_of in (a.source, b.source)
+
+
+def _row(path, dhash):
+    return ImageRow(path, "r", 1, 0.0, 100, 100, "f" + path, "p" + path, dhash, False, None)
+
+
+def test_near_vs_similar_ticks():
+    k, e1, e2 = _row("K", 0), _row("E1", 0b11), _row("E2", 0b11111)
+    items = {i.source: i for i in build_items([k, e1, e2], [], [DupSet("probable", k, [e1, e2], 5, False)])}
+    assert items["K"].ticked and items["K"].dup_kind is None
+    assert not items["E1"].ticked and items["E1"].dup_kind == "near"
+    assert items["E2"].ticked and items["E2"].dup_kind == "similar"
+    assert items["E2"].dup_of == "K"
+
+
+def test_items_sorted_naturally_by_folder_then_name():
+    rows = [_row("d/img10.png", 1), _row("d/img2.png", 2), _row("c/z.png", 3)]
+    assert [i.source for i in build_items(rows, [], [])] == ["c/z.png", "d/img2.png", "d/img10.png"]
+
+
+def test_badges():
+    it = DatasetItem(source="x.png", pixel="p", width=832, height=1216, has_meta=True)
+    assert badges(it, None) == ["generated"]
+    it.width, it.height = 700, 1000
+    assert "small" in badges(it, None)
+    it.crop = CropRect(0, 0, 1000, 1000)
+    it.width, it.height = 3000, 3000
+    assert "small" not in badges(it, None)
+    it.tags = [("watermark", 0.9)]
+    assert "watermark" in badges(it, None)
+    assert badges(it, Composed("t, teen", ["teen"]))[0] == "flagged"
+    it.stale = True
+    it.dup_kind = "similar"
+    assert badges(it, None) == ["similar", "watermark", "stale", "generated"]
+
+
+def test_unreadable_file_listed_unticked_with_error():
+    items = build_items([], [], [], errors=[("bad.png", "cannot identify image file")])
+    assert items[0].error and not items[0].ticked and badges(items[0], None)[0] == "error"

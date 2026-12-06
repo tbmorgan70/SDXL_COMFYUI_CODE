@@ -6,15 +6,19 @@ import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from PIL import Image
 
+from core.image_index import ImageRow
 from core.prompt_scrubber import PromptScrubber, _tidy
+from sorters.duplicate_finder import PRETICK_DISTANCE, DupSet
 from sorters.crop_tool import CropRect, open_oriented, workable
 
 CAPTION_FORMATS = ("tags+sentence", "tags", "sentence")
 TEXT_MARKS = ("watermark", "signature", "text", "logo", "artist name", "web address")
+
+SMALL_MP = 0.85
 
 STYLE_RULES_NAME = "style_rules.txt"
 DEFAULT_STYLE_RULES_NAME = "style_rules.default.txt"
@@ -104,3 +108,90 @@ def safe_dataset_name(name: str) -> Optional[str]:
     if name.split(".")[0].strip().upper() in _RESERVED_NAMES:
         return None
     return name
+
+
+@dataclass
+class DatasetItem:
+    source: str
+    pixel: str
+    width: int
+    height: int
+    has_meta: bool
+    ticked: bool = True
+    dup_of: Optional[str] = None
+    dup_kind: Optional[str] = None          # "near" | "similar"
+    crop: Optional[CropRect] = None
+    crop_preset: Optional[str] = None
+    crop_pixel: Optional[str] = None
+    tags: Optional[List[Tuple[str, Optional[float]]]] = None
+    sentence: Optional[str] = None
+    edited: Optional[str] = None
+    stale: bool = False
+    error: Optional[str] = None
+
+    @property
+    def cache_pixel(self) -> str:
+        return self.crop_pixel or self.pixel
+
+    @property
+    def megapixels(self) -> float:
+        if self.crop is not None:
+            return self.crop.w * self.crop.h / 1_000_000
+        return self.width * self.height / 1_000_000
+
+
+def _natural(text: str):
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", text)]
+
+
+def _sort_key(path: str):
+    p = Path(path)
+    return (_natural(str(p.parent)), _natural(p.name))
+
+
+def build_items(rows: List[ImageRow], certain: List[DupSet], probable: List[DupSet],
+                errors: List[Tuple[str, str]] = ()) -> List[DatasetItem]:
+    """One item per image, folder then filename order. Duplicate extras get dup_of/dup_kind;
+    near ones start unticked, merely similar ones stay ticked. Unreadable files are unticked."""
+    items = {r.path: DatasetItem(r.path, r.pixel_sha256, r.width, r.height, r.has_meta)
+             for r in rows}
+    for dset in certain:
+        for extra in dset.extras:
+            it = items.get(extra.path)
+            if it is not None:
+                it.ticked, it.dup_of, it.dup_kind = False, dset.keeper.path, "near"
+    for dset in probable:
+        for extra in dset.extras:
+            it = items.get(extra.path)
+            if it is None:
+                continue
+            near = bin(dset.keeper.dhash ^ extra.dhash).count("1") <= PRETICK_DISTANCE
+            it.ticked = not near
+            it.dup_of = dset.keeper.path
+            it.dup_kind = "near" if near else "similar"
+    out = list(items.values())
+    for path, message in errors:
+        out.append(DatasetItem(path, "", 0, 0, False, ticked=False, error=message or "unreadable"))
+    out.sort(key=lambda i: _sort_key(i.source))
+    return out
+
+
+def badges(item: DatasetItem, composed: Optional[Composed]) -> List[str]:
+    found = []
+    if item.error:
+        found.append("error")
+    if composed is not None and composed.flags:
+        found.append("flagged")
+    if item.dup_kind == "near":
+        found.append("near-duplicate")
+    elif item.dup_kind == "similar":
+        found.append("similar")
+    if not item.error and item.megapixels < SMALL_MP:
+        found.append("small")
+    if mentions_text_marks([t for t, _ in item.tags or []], item.sentence or ""):
+        found.append("watermark")
+    if item.stale:
+        found.append("stale")
+    if item.has_meta:
+        found.append("generated")
+    return found
