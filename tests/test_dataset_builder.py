@@ -292,3 +292,42 @@ def test_load_manifest_missing_or_corrupt(tmp_path):
     assert load_manifest(tmp_path) is None
     (tmp_path / "dataset.json").write_text("{nope", encoding="utf-8")
     assert load_manifest(tmp_path) is None
+
+
+def test_one_failing_item_does_not_sink_the_run(tmp_path, monkeypatch):
+    import sorters.dataset_builder as db
+    items, settings, captions = _make(tmp_path, (("a.png", "PNG", (64, 64)),
+        ("b.jpg", "JPEG", (64, 48)), ("c.png", "PNG", (32, 32))))
+    write_dataset(items, settings, captions)        # earlier run leaves outputs behind
+    items[1].crop = CropRect(0, 0, 20, 20)
+    real = db.save_with_metadata
+
+    def boom(img, src, stem):
+        if img.size == (20, 20):
+            Path(str(stem) + ".jpg").write_bytes(b"partial")
+            raise MemoryError("too big")
+        return real(img, src, stem)
+    monkeypatch.setattr(db, "save_with_metadata", boom)
+    res = write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    assert res.written == 2 and [s for s, _ in res.skipped] == [items[1].source]
+    m = json.loads((out / "dataset.json").read_text(encoding="utf-8"))
+    listed = sorted(e["output"] for e in m["items"] if e["output"])
+    assert listed == ["0001.png", "0002.png"]
+    on_disk = sorted(p.name for p in out.iterdir() if p.suffix != ".txt" and p.name != "dataset.json")
+    assert on_disk == listed
+    assert sorted(p.name for p in out.glob("*.txt")) == ["0001.txt", "0002.txt"]
+
+
+def test_exif_rotated_uncropped_is_written_upright(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    Image.new("RGB", (40, 20), (200, 50, 50)).save(src / "r.jpg", exif=exif)
+    items = [DatasetItem(str(src / "r.jpg"), "p", 20, 40, False)]
+    settings = DatasetSettings(name="ds", output_root=str(tmp_path / "out"))
+    write_dataset(items, settings, {items[0].source: Composed("x", [])})
+    with Image.open(Path(settings.output_root) / "ds" / "0001.jpg") as im:
+        assert im.size == (20, 40)
+        assert im.getexif().get(0x0112, 1) == 1

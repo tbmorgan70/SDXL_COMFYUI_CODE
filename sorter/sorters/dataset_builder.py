@@ -269,42 +269,51 @@ def write_dataset(items: List[DatasetItem], settings: DatasetSettings,
     ticked = [i for i in items if i.ticked]
     outputs: Dict[str, str] = {}
     skipped: List[Tuple[str, str]] = []
-    for done, item in enumerate(ticked, 1):
-        if progress:
-            progress(done, len(ticked), item.source)
-        stem = out / f"{len(outputs) + 1:04d}"
-        try:
-            if item.crop is None:
-                dest = stem.with_suffix(Path(item.source).suffix.lower())
-                shutil.copy2(item.source, dest)
-            else:
-                orig, _upright = open_oriented(Path(item.source))
-                dest = save_with_metadata(prepare_image(Path(item.source), item.crop), orig, stem)
-        except (OSError, ValueError) as exc:
-            skipped.append((item.source, str(exc) or "unreadable"))
-            continue
-        composed = captions.get(item.source)
-        dest.with_suffix(".txt").write_bytes((composed.text if composed else "").encode("utf-8"))
-        outputs[item.source] = dest.name
-
-    manifest = {
-        "settings": asdict(settings),
-        "items": [{
-            "source": i.source,
-            "output": outputs.get(i.source),
-            "pixel": i.pixel,
-            "crop": [_num(i.crop.x), _num(i.crop.y), _num(i.crop.w), _num(i.crop.h)] if i.crop else None,
-            "crop_preset": i.crop_preset,
-            "crop_pixel": i.crop_pixel,
-            "tags": [[t, c] for t, c in i.tags] if i.tags is not None else None,
-            "sentence": i.sentence,
-            "final": captions[i.source].text if i.source in captions else None,
-            "edited": i.edited,
-            "ticked": i.ticked,
-        } for i in items],
-    }
-    (out / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        for done, item in enumerate(ticked, 1):
+            if progress:
+                progress(done, len(ticked), item.source)
+            stem = out / f"{len(outputs) + 1:04d}"
+            try:
+                if item.crop is None and _orientation(item.source) in (None, 1):
+                    dest = stem.with_suffix(Path(item.source).suffix.lower())
+                    shutil.copy2(item.source, dest)
+                else:
+                    orig, _upright = open_oriented(Path(item.source))
+                    dest = save_with_metadata(prepare_image(Path(item.source), item.crop), orig, stem)
+                composed = captions.get(item.source)
+                dest.with_suffix(".txt").write_bytes((composed.text if composed else "").encode("utf-8"))
+            except Exception as exc:      # one bad image must not sink the run
+                for leftover in out.glob(f"{stem.name}.*"):
+                    leftover.unlink(missing_ok=True)
+                skipped.append((item.source, str(exc) or type(exc).__name__))
+                continue
+            outputs[item.source] = dest.name
+    finally:
+        manifest = {
+            "settings": asdict(settings),
+            "items": [{
+                "source": i.source,
+                "output": outputs.get(i.source),
+                "pixel": i.pixel,
+                "crop": [_num(i.crop.x), _num(i.crop.y), _num(i.crop.w), _num(i.crop.h)] if i.crop else None,
+                "crop_preset": i.crop_preset,
+                "crop_pixel": i.crop_pixel,
+                "tags": [[t, c] for t, c in i.tags] if i.tags is not None else None,
+                "sentence": i.sentence,
+                "final": captions[i.source].text if i.source in captions else None,
+                "edited": i.edited,
+                "ticked": i.ticked,
+            } for i in items],
+        }
+        (out / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     return WriteResult(len(outputs), skipped, out)
+
+
+def _orientation(path: str) -> Optional[int]:
+    """EXIF orientation tag of the file, None when absent (header read only)."""
+    with Image.open(path) as im:
+        return im.getexif().get(0x0112)
 
 
 def apply_manifest(items: List[DatasetItem], manifest: dict, dataset_dir: Path) -> None:
