@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from core.image_index import ImageIndex, ImageRow  # noqa: E402
 from sorters.crop_tool import CropRect  # noqa: E402
 from sorters.duplicate_finder import DupSet, find_sets  # noqa: E402
 from sorters.dataset_builder import (  # noqa: E402
-    Composed, DatasetItem, badges, build_items, compose_caption, ensure_style_rules, mentions_text_marks, prepare_image, safe_dataset_name,
+    Composed, DatasetItem, DatasetSettings, FlaggedCaptions, apply_manifest, load_manifest, write_dataset, badges, build_items, compose_caption, ensure_style_rules, mentions_text_marks, prepare_image, safe_dataset_name,
 )
 
 STYLE_RULES = "vintage => (remove)\nillustration => (remove)\nrealistic => (remove)\n" \
@@ -74,6 +75,7 @@ def test_prepare_image_cmyk_16bit_and_exif(tmp_path):
 
     assert prepare_image(cmyk).mode == "RGB"
     assert prepare_image(png16).mode == "RGB"
+    assert abs(prepare_image(png16).getpixel((0, 0))[0] - 156) <= 2
     assert prepare_image(rotated).size == (20, 40)
     assert prepare_image(rotated, CropRect(0, 0, 20, 20)).size == (20, 20)
 
@@ -137,3 +139,156 @@ def test_badges():
 def test_unreadable_file_listed_unticked_with_error():
     items = build_items([], [], [], errors=[("bad.png", "cannot identify image file")])
     assert items[0].error and not items[0].ticked and badges(items[0], None)[0] == "error"
+
+
+def test_prepare_image_clamps_overshooting_crop(tmp_path):
+    p = tmp_path / "a.png"
+    Image.new("RGB", (100, 80), (10, 200, 10)).save(p)
+    img = prepare_image(p, CropRect(90, 70, 50, 50))
+    assert img.size == (10, 10)
+    assert img.getpixel((9, 9)) == (10, 200, 10)
+    assert prepare_image(p, CropRect(-5, -5, 20, 20)).size == (15, 15)
+    assert prepare_image(p, CropRect(150, 150, 20, 20)).size[0] >= 1
+
+
+def test_prepare_image_composites_alpha_onto_white(tmp_path):
+    rgba = tmp_path / "rgba.png"
+    Image.new("RGBA", (4, 4), (0, 0, 0, 0)).save(rgba)
+    la = tmp_path / "la.png"
+    Image.new("LA", (4, 4), (0, 0)).save(la)
+    pal = tmp_path / "pal.png"
+    Image.new("P", (4, 4), 0).save(pal, transparency=0)
+    for p in (rgba, la, pal):
+        assert prepare_image(p).getpixel((1, 1)) == (255, 255, 255), p.name
+    half = tmp_path / "half.png"
+    Image.new("RGBA", (4, 4), (0, 0, 0, 128)).save(half)
+    assert 120 <= prepare_image(half).getpixel((1, 1))[0] <= 135
+
+
+# ---- manifest and writing ----
+
+def _make(tmp_path, specs=(("a.png", "PNG", (64, 64)), ("b.jpg", "JPEG", (64, 48)))):
+    src = tmp_path / "src"
+    src.mkdir(exist_ok=True)
+    items, caps = [], {}
+    for i, (name, fmt, size) in enumerate(specs):
+        path = src / name
+        Image.new("RGB", size, (30 * (i + 1), 90, 150)).save(path, fmt)
+        it = DatasetItem(str(path), "pix%d" % i, size[0], size[1], False)
+        items.append(it)
+        caps[it.source] = Composed("trig, caption %d" % i, [])
+    settings = DatasetSettings(name="ds", output_root=str(tmp_path / "out"), trigger="trig")
+    return items, settings, caps
+
+
+def test_settings_defaults():
+    s = DatasetSettings(name="n", output_root="r")
+    assert (s.caption_format, s.tagger, s.wd_threshold) == ("tags+sentence", "promptgen", 0.35)
+    assert s.promptgen_dir == r"D:\ComfyUI_windows_portable\ComfyUI\models\LLM\Florence-2-large-PromptGen-v2.0"
+
+
+def test_write_creates_pairs_and_manifest(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    items[0].tags, items[0].sentence = [("cat", 0.9)], "A cat."
+    res = write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    assert res.written == 2 and res.skipped == [] and res.out_dir == out
+    assert sorted(p.name for p in out.iterdir()) == ["0001.png", "0001.txt", "0002.jpg", "0002.txt", "dataset.json"]
+    assert (out / "0001.txt").read_bytes() == captions[items[0].source].text.encode("utf-8")
+    m = json.loads((out / "dataset.json").read_text(encoding="utf-8"))
+    assert m["settings"]["trigger"] == settings.trigger
+    assert m["items"][0]["source"] == items[0].source and m["items"][0]["output"] == "0001.png"
+    for k in ("pixel", "crop", "crop_preset", "tags", "sentence", "final", "edited", "ticked"):
+        assert k in m["items"][0]
+    assert m["items"][0]["final"] == captions[items[0].source].text
+
+
+def test_unticked_not_written_but_kept_in_manifest(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    items[0].ticked = False
+    res = write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    assert res.written == 1
+    assert sorted(p.name for p in out.iterdir()) == ["0001.jpg", "0001.txt", "dataset.json"]
+    m = json.loads((out / "dataset.json").read_text(encoding="utf-8"))
+    assert m["items"][0]["ticked"] is False and m["items"][0]["output"] is None
+    assert m["items"][1]["output"] == "0001.jpg"
+
+
+def test_crop_written_at_source_resolution(tmp_path):
+    items, settings, captions = _make(tmp_path, (("big.jpg", "JPEG", (2000, 3000)),))
+    items[0].crop = CropRect(100, 100, 800, 1200)
+    write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    with Image.open(out / "0001.jpg") as im:
+        assert im.size == (800, 1200) and im.format == "JPEG"
+    m = json.loads((out / "dataset.json").read_text(encoding="utf-8"))
+    assert m["items"][0]["crop"] == [100, 100, 800, 1200]
+
+
+def test_flagged_ticked_item_blocks_write(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    with pytest.raises(FlaggedCaptions) as e:
+        write_dataset(items, settings, {**captions, items[0].source: Composed("t, teen", ["teen"])})
+    assert e.value.items == [items[0]]
+    assert not (Path(settings.output_root) / settings.name).exists()
+
+
+def test_flagged_unticked_item_does_not_block(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    items[0].ticked = False
+    assert write_dataset(items, settings, {**captions, items[0].source: Composed("t", ["teen"])}).written == 1
+
+
+def test_rewrite_replaces_only_manifest_files(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    (out / "notes.txt").write_text("mine", encoding="utf-8")
+    items[1].ticked = False
+    write_dataset(items, settings, captions)
+    assert (out / "notes.txt").read_text(encoding="utf-8") == "mine"
+    assert not (out / "0002.jpg").exists() and not (out / "0002.txt").exists()
+    assert (out / "0001.png").exists()
+
+
+def test_write_skips_vanished_source(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    Path(items[0].source).unlink()
+    res = write_dataset(items, settings, captions)
+    assert res.written == len([i for i in items if i.ticked]) - 1
+    assert res.skipped[0][0] == items[0].source
+    out = Path(settings.output_root) / settings.name
+    assert (out / "0001.jpg").exists()
+
+
+def test_reopen_restores_state(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    items[0].crop, items[0].crop_preset, items[0].crop_pixel = CropRect(1, 2, 30, 40), "1:1", "cp"
+    items[1].ticked = False
+    items[1].edited = "my words"
+    captions[items[1].source] = Composed("my words", [])
+    write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    fresh = [DatasetItem(i.source, i.pixel, i.width, i.height, False) for i in items]
+    apply_manifest(fresh, load_manifest(out), out)
+    assert fresh[0].crop == CropRect(1, 2, 30, 40)
+    assert (fresh[0].crop_preset, fresh[0].crop_pixel, fresh[0].ticked) == ("1:1", "cp", True)
+    assert fresh[1].edited == "my words" and fresh[1].ticked is False
+
+
+def test_reopen_picks_up_external_txt_edits(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    (out / "0001.txt").write_text("edited in taggui", encoding="utf-8")
+    fresh = [DatasetItem(i.source, i.pixel, i.width, i.height, False) for i in items]
+    apply_manifest(fresh, load_manifest(out), out)
+    assert fresh[0].edited == "edited in taggui"
+    assert fresh[1].edited is None
+
+
+def test_load_manifest_missing_or_corrupt(tmp_path):
+    assert load_manifest(tmp_path) is None
+    (tmp_path / "dataset.json").write_text("{nope", encoding="utf-8")
+    assert load_manifest(tmp_path) is None

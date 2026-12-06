@@ -2,18 +2,19 @@
 
 UI-free. Later steps add items, badges, manifest and writing to this module.
 """
+import json
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
 from core.image_index import ImageRow
 from core.prompt_scrubber import PromptScrubber, _tidy
 from sorters.duplicate_finder import PRETICK_DISTANCE, DupSet
-from sorters.crop_tool import CropRect, open_oriented, workable
+from sorters.crop_tool import CropRect, open_oriented, save_with_metadata, workable
 
 CAPTION_FORMATS = ("tags+sentence", "tags", "sentence")
 TEXT_MARKS = ("watermark", "signature", "text", "logo", "artist name", "web address")
@@ -93,10 +94,19 @@ def ensure_style_rules(dataset_dir: Path, sorter_dir: Path) -> Path:
 
 def prepare_image(path: Path, rect: Optional[CropRect] = None) -> Image.Image:
     """Upright RGB image, cropped to `rect` (rounded to whole pixels) when given."""
-    img = workable(open_oriented(path)[1]).convert("RGB")
+    img = workable(open_oriented(path)[1])
+    if img.mode in ("RGBA", "LA", "PA", "La", "RGBa"):
+        rgba = img.convert("RGBA")
+        base = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        img = Image.alpha_composite(base, rgba)
+    img = img.convert("RGB")
     if rect is not None:
-        left, top = round(rect.x), round(rect.y)
-        img = img.crop((left, top, left + round(rect.w), top + round(rect.h)))
+        width, height = img.size
+        left = min(max(round(rect.x), 0), width - 1)
+        top = min(max(round(rect.y), 0), height - 1)
+        right = min(max(round(rect.x + rect.w), left + 1), width)
+        bottom = min(max(round(rect.y + rect.h), top + 1), height)
+        img = img.crop((left, top, right, bottom))
     return img
 
 
@@ -195,3 +205,127 @@ def badges(item: DatasetItem, composed: Optional[Composed]) -> List[str]:
     if item.has_meta:
         found.append("generated")
     return found
+
+
+MANIFEST_NAME = "dataset.json"
+PROMPTGEN_DEFAULT_DIR = r"D:\ComfyUI_windows_portable\ComfyUI\models\LLM\Florence-2-large-PromptGen-v2.0"
+
+
+@dataclass
+class DatasetSettings:
+    name: str
+    output_root: str
+    trigger: str = ""
+    caption_format: str = "tags+sentence"
+    tagger: str = "promptgen"
+    wd_threshold: float = 0.35
+    promptgen_dir: str = PROMPTGEN_DEFAULT_DIR
+
+
+class FlaggedCaptions(Exception):
+    def __init__(self, items: List[DatasetItem]):
+        super().__init__(f"{len(items)} ticked caption(s) still flagged")
+        self.items = items
+
+
+@dataclass
+class WriteResult:
+    written: int
+    skipped: List[Tuple[str, str]]      # (source, reason)
+    out_dir: Path
+
+
+def load_manifest(dataset_dir: Path) -> Optional[dict]:
+    try:
+        data = json.loads((Path(dataset_dir) / MANIFEST_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _num(v: float):
+    return int(v) if float(v).is_integer() else v
+
+
+def write_dataset(items: List[DatasetItem], settings: DatasetSettings,
+                  captions: Dict[str, Composed],
+                  progress: Optional[Callable[[int, int, str], None]] = None) -> WriteResult:
+    """Write ticked items as numbered image + .txt pairs plus dataset.json.
+    Raises FlaggedCaptions (before touching disk) while a ticked caption is flagged."""
+    flagged = [i for i in items if i.ticked and captions.get(i.source) is not None
+               and captions[i.source].flags]
+    if flagged:
+        raise FlaggedCaptions(flagged)
+
+    out = Path(settings.output_root) / settings.name
+    out.mkdir(parents=True, exist_ok=True)
+    old = load_manifest(out)
+    for entry in (old or {}).get("items", []):
+        name = entry.get("output")
+        if name:
+            for victim in (out / Path(name).name, out / (Path(name).stem + ".txt")):
+                victim.unlink(missing_ok=True)
+
+    ticked = [i for i in items if i.ticked]
+    outputs: Dict[str, str] = {}
+    skipped: List[Tuple[str, str]] = []
+    for done, item in enumerate(ticked, 1):
+        if progress:
+            progress(done, len(ticked), item.source)
+        stem = out / f"{len(outputs) + 1:04d}"
+        try:
+            if item.crop is None:
+                dest = stem.with_suffix(Path(item.source).suffix.lower())
+                shutil.copy2(item.source, dest)
+            else:
+                orig, _upright = open_oriented(Path(item.source))
+                dest = save_with_metadata(prepare_image(Path(item.source), item.crop), orig, stem)
+        except (OSError, ValueError) as exc:
+            skipped.append((item.source, str(exc) or "unreadable"))
+            continue
+        composed = captions.get(item.source)
+        dest.with_suffix(".txt").write_bytes((composed.text if composed else "").encode("utf-8"))
+        outputs[item.source] = dest.name
+
+    manifest = {
+        "settings": asdict(settings),
+        "items": [{
+            "source": i.source,
+            "output": outputs.get(i.source),
+            "pixel": i.pixel,
+            "crop": [_num(i.crop.x), _num(i.crop.y), _num(i.crop.w), _num(i.crop.h)] if i.crop else None,
+            "crop_preset": i.crop_preset,
+            "crop_pixel": i.crop_pixel,
+            "tags": [[t, c] for t, c in i.tags] if i.tags is not None else None,
+            "sentence": i.sentence,
+            "final": captions[i.source].text if i.source in captions else None,
+            "edited": i.edited,
+            "ticked": i.ticked,
+        } for i in items],
+    }
+    (out / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    return WriteResult(len(outputs), skipped, out)
+
+
+def apply_manifest(items: List[DatasetItem], manifest: dict, dataset_dir: Path) -> None:
+    """Restore per-image choices from a saved manifest; a .txt changed outside the app wins."""
+    by_source = {e.get("source"): e for e in manifest.get("items", [])}
+    for item in items:
+        entry = by_source.get(item.source)
+        if entry is None:
+            continue
+        item.ticked = bool(entry.get("ticked", item.ticked))
+        crop = entry.get("crop")
+        item.crop = CropRect(*crop) if crop else None
+        item.crop_preset = entry.get("crop_preset")
+        item.crop_pixel = entry.get("crop_pixel")
+        item.edited = entry.get("edited")
+        output = entry.get("output")
+        if output:
+            txt = Path(dataset_dir) / (Path(output).stem + ".txt")
+            try:
+                text = txt.read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if text != entry.get("final"):
+                item.edited = text
