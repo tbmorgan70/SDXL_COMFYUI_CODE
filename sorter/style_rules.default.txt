@@ -1,0 +1,24 @@
+# Dataset Builder style rules - words that describe the style, removed from captions.
+# A style LoRA should learn the style from the pictures, so the captions leave it out.
+# One rule per line:   phrase => (remove)     phrase => replacement
+# Matching ignores case and only hits whole words. Same format as scrub_rules.txt.
+# Lines starting with re: are regular expressions and run first.
+# This file is copied into each dataset as style_rules.txt; edit that copy.
+
+re:^an? (vintage )?(illustration|painting|drawing) (of|from) [^,]*?about => (remove)
+
+vintage => (remove)
+retro => (remove)
+illustration => (remove)
+painting => (remove)
+painted => (remove)
+pin-up => (remove)
+pinup => (remove)
+realistic => (remove)
+traditional media => (remove)
+art style => (remove)
+artistic => (remove)
+watercolor => (remove)
+oil painting => (remove)
+comic => (remove)
+poster => (remove)
