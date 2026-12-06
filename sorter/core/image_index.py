@@ -21,6 +21,7 @@ import os
 import sqlite3
 import stat
 import threading
+import time
 import warnings
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
@@ -254,6 +255,12 @@ CREATE TABLE IF NOT EXISTS images (
     dhash INTEGER, has_meta INTEGER, parameters TEXT, thumb BLOB, error TEXT);
 CREATE INDEX IF NOT EXISTS images_pixel ON images(pixel_sha256);
 CREATE TABLE IF NOT EXISTS not_duplicates (a TEXT, b TEXT, PRIMARY KEY (a, b));
+CREATE TABLE IF NOT EXISTS captions (
+    pixel_sha256 TEXT, model TEXT, task TEXT, text TEXT, created REAL,
+    PRIMARY KEY (pixel_sha256, model, task));
+CREATE TABLE IF NOT EXISTS tags (
+    pixel_sha256 TEXT, model TEXT, tag TEXT, score REAL, pos INTEGER,
+    PRIMARY KEY (pixel_sha256, model, tag));
 """
 _COLUMNS = ("path", "root", "size", "mtime", "width", "height", "file_sha256",
             "pixel_sha256", "dhash", "has_meta", "parameters", "thumb", "error")
@@ -492,3 +499,43 @@ class ImageIndex:
     def not_duplicate_pairs(self) -> Set[Tuple[str, str]]:
         with self._lock:
             return {(a, b) for a, b in self._conn.execute("SELECT a, b FROM not_duplicates")}
+
+    # ------------------------------------------------- caption / tag cache
+
+    def get_caption(self, pixel: str, model: str, task: str) -> Optional[str]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT text FROM captions WHERE pixel_sha256=? AND model=? AND task=?",
+                (pixel, model, task)).fetchone()
+        return row[0] if row else None
+
+    def put_caption(self, pixel: str, model: str, task: str, text: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO captions (pixel_sha256, model, task, text, created)"
+                " VALUES (?, ?, ?, ?, ?)", (pixel, model, task, text, time.time()))
+            self._conn.commit()
+
+    def get_tags(self, pixel: str, model: str) -> Optional[List[Tuple[str, Optional[float]]]]:
+        """None = never tagged; [] = tagged, nothing found."""
+        with self._lock:
+            marker = self._conn.execute(
+                "SELECT 1 FROM captions WHERE pixel_sha256=? AND model=? AND task='tags'",
+                (pixel, model)).fetchone()
+            if marker is None:
+                return None
+            return [(t, s) for t, s in self._conn.execute(
+                "SELECT tag, score FROM tags WHERE pixel_sha256=? AND model=? ORDER BY pos",
+                (pixel, model))]
+
+    def put_tags(self, pixel: str, model: str, tags: List[Tuple[str, Optional[float]]]) -> None:
+        with self._lock:
+            with self._conn:
+                self._conn.execute("DELETE FROM tags WHERE pixel_sha256=? AND model=?", (pixel, model))
+                self._conn.executemany(
+                    "INSERT OR REPLACE INTO tags (pixel_sha256, model, tag, score, pos) VALUES (?, ?, ?, ?, ?)",
+                    [(pixel, model, t, s, i) for i, (t, s) in enumerate(tags)])
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO captions (pixel_sha256, model, task, text, created)"
+                    " VALUES (?, ?, 'tags', ?, ?)",
+                    (pixel, model, ", ".join(t for t, _ in tags), time.time()))

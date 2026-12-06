@@ -307,3 +307,34 @@ def test_corrupt_index_raises_and_rebuild_moves_it_aside(tmp_path):
     rebuild_index(db)
     assert list(tmp_path.glob("image_index.broken-*.db"))
     ImageIndex(db).close()
+
+
+def test_caption_roundtrip(tmp_path):
+    idx = ImageIndex(tmp_path / "i.db")
+    assert idx.get_caption("p1", "promptgen-v2", "<MORE_DETAILED_CAPTION>") is None
+    idx.put_caption("p1", "promptgen-v2", "<MORE_DETAILED_CAPTION>", "a woman")
+    idx.put_caption("p1", "promptgen-v2", "<MORE_DETAILED_CAPTION>", "a woman on a bed")  # replaces
+    assert idx.get_caption("p1", "promptgen-v2", "<MORE_DETAILED_CAPTION>") == "a woman on a bed"
+
+
+def test_tags_roundtrip_and_empty_is_not_none(tmp_path):
+    idx = ImageIndex(tmp_path / "i.db")
+    assert idx.get_tags("p1", "wd-eva02") is None
+    idx.put_tags("p1", "wd-eva02", [("1girl", 0.98), ("hat", 0.41)])
+    assert idx.get_tags("p1", "wd-eva02") == [("1girl", 0.98), ("hat", 0.41)]   # stored order kept
+    idx.put_tags("p2", "wd-eva02", [])
+    assert idx.get_tags("p2", "wd-eva02") == []
+    idx.put_tags("p1", "wd-eva02", [("solo", None)])                            # replaces, not merges
+    assert idx.get_tags("p1", "wd-eva02") == [("solo", None)]
+
+
+def test_old_db_gains_caption_tables(tmp_path):
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.executescript("CREATE TABLE images (path TEXT PRIMARY KEY, root TEXT, size INTEGER, mtime REAL,"
+                      " width INTEGER, height INTEGER, file_sha256 TEXT, pixel_sha256 TEXT, dhash INTEGER,"
+                      " has_meta INTEGER, parameters TEXT, thumb BLOB, error TEXT);")
+    con.close()
+    idx = ImageIndex(db)
+    idx.put_caption("p", "m", "t", "x")
+    assert idx.get_caption("p", "m", "t") == "x"
