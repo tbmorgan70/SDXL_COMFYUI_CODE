@@ -82,6 +82,7 @@ class CropEditor(ctk.CTkFrame):
                  on_saved: Optional[Callable] = None,
                  on_error: Optional[Callable] = None,
                  on_advance: Optional[Callable[[], None]] = None,
+                 on_confirm: Optional[Callable] = None,
                  log: Optional[Callable[[str], None]] = None,
                  models_dir: Optional[str] = None,
                  output_root=None,
@@ -97,6 +98,8 @@ class CropEditor(ctk.CTkFrame):
         self._face_factory = face_detector_factory or (lambda: _default_face_detector(thread_log))
         self._upscaler_factory = upscaler_factory or (lambda p: _default_upscaler(p, thread_log))
         self.on_saved, self.on_error, self.on_advance = on_saved, on_error, on_advance
+        # Confirm mode: hand (path, rect, preset_label) back instead of writing a file
+        self.on_confirm = on_confirm
 
         # Public state
         self.path: Optional[Path] = None
@@ -415,6 +418,11 @@ class CropEditor(ctk.CTkFrame):
         if self.rect is None or self.path is None:
             self._set_status("Still loading…")
             return False
+        if self.on_confirm:
+            self.on_confirm(self.path, self.rect, self.preset_label)
+            if advance and self.on_advance:
+                self.on_advance()
+            return True
         w, h = self.out_size
         use_ai = self._ai_ready
         self._pending += 1

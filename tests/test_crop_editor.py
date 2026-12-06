@@ -480,3 +480,35 @@ def test_custom_size_dialog_takes_focus_and_applies(root, bare, tmp_path):
     ed._on_preset_menu("Custom...")
     assert seen["focus"].startswith(seen["dialog"]), seen
     assert ed.out_size == (1200, 1500)
+
+
+# ---------------------------------------------------------------- confirm mode
+
+def test_confirm_mode_returns_rect_and_writes_nothing(root, bare, tmp_path):
+    got = []
+    ed = bare(preset_label=PORTRAIT_2_3, ai_enabled=False, model_path=None,
+              face_detector_factory=lambda: None,
+              on_confirm=lambda p, r, label: got.append((p, r, label)))
+    img = png(tmp_path / "a.png")
+    loaded(root, ed, img)
+    assert ed.save(advance=False)
+    assert got[0][0] == img and got[0][2].startswith("832×1216")
+    assert abs(got[0][1].w / got[0][1].h - 832 / 1216) < 1e-6
+    assert sorted(p.name for p in tmp_path.iterdir()) == [img.name]
+
+
+def test_confirm_mode_still_advances_and_skips_the_saver(root, bare, tmp_path):
+    got, adv = [], []
+    ed = bare(on_confirm=lambda p, r, label: got.append(p), on_advance=lambda: adv.append(1))
+    loaded(root, ed, png(tmp_path / "a.png"))
+    assert ed.save(advance=True)
+    assert len(got) == 1 and adv == [1]
+    assert ed._pending == 0
+
+
+def test_confirm_mode_before_load_does_nothing(root, bare, tmp_path):
+    got = []
+    ed = bare(on_confirm=lambda p, r, label: got.append(p))
+    ed.load(png(tmp_path / "a.png"))
+    assert ed.save(advance=False) is False
+    assert got == []
