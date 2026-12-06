@@ -63,6 +63,25 @@ def test_ensure_style_rules_copies_default_once(tmp_path):
     assert ensure_style_rules(ds, tmp_path).read_text(encoding="utf-8") == "mine\n"
 
 
+@pytest.mark.parametrize("sentence, expected", [
+    ("A vintage illustration of a woman on a bed.", "a woman on a bed."),
+    ("A retro poster showing a motel at night.", "a motel at night."),
+    ("An oil painting of a woman reading.", "a woman reading."),
+    ("An illustration depicting a diner.", "a diner."),
+    ("A vintage pin-up illustration of a woman in a red dress.", "a woman in a red dress."),
+    ("A watercolor painting of a lake.", "a lake."),
+    ("A vintage illustration from a profile camera angle about a woman reclining on a bed.",
+     "a woman reclining on a bed."),
+    ("A vintage illustration of a woman about to dive into a pool.",
+     "a woman about to dive into a pool."),
+])
+def test_default_style_rules_strip_style_openings(sentence, expected):
+    style_rules = PromptScrubber.from_file(SORTER / "style_rules.default.txt")
+    assert style_rules.errors == []
+    empty = PromptScrubber(*parse_rules(""))
+    assert compose_caption([], sentence, "sentence", "", style_rules, empty).text == expected
+
+
 def test_prepare_image_cmyk_16bit_and_exif(tmp_path):
     cmyk = tmp_path / "cmyk.jpg"
     Image.new("CMYK", (16, 16), (10, 20, 30, 40)).save(cmyk)

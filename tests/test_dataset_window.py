@@ -205,6 +205,33 @@ def test_flagged_blocks_write_until_edited(root, setup, monkeypatch):
     assert any("Wrote 1" in line for line in setup.logs)
 
 
+def test_rewrite_asks_first_and_no_keeps_the_old_files(root, setup, monkeypatch):
+    answers, asked = [], []
+    monkeypatch.setattr(dataset_window.messagebox, "askyesno",
+                        lambda title, msg, **k: asked.append(msg) or answers.pop(0))
+    win = open_window(root, setup, lambda s: (FakeCaptioner(), None))
+    win.caption_all()
+    assert pump(root, lambda: not win.busy)
+    win.write()                                       # first write: nothing to replace, no question
+    assert pump(root, lambda: not win.busy)
+    assert asked == []
+    first = (setup.out / "0001.txt").read_text(encoding="utf-8")
+    manifest = (setup.out / "dataset.json").read_text(encoding="utf-8")
+
+    win.set_edit(0, "second take")
+    answers.append(False)
+    assert win.write() is None and not win.busy
+    assert len(asked) == 1 and "Replace the files this dataset wrote before?" in asked[0]
+    assert (setup.out / "0001.txt").read_text(encoding="utf-8") == first
+    assert (setup.out / "dataset.json").read_text(encoding="utf-8") == manifest
+
+    answers.append(True)
+    win.write()
+    assert pump(root, lambda: not win.busy)
+    assert len(asked) == 2
+    assert (setup.out / "0001.txt").read_text(encoding="utf-8") == "second take"
+
+
 def test_apply_crop_recaptions_and_marks_stale_edit(root, setup):
     fake = FakeCaptioner()
     win = open_window(root, setup, lambda s: (fake, None))

@@ -31,9 +31,9 @@ from core.image_index import ImageIndex, pixel_sha256
 from core.prompt_scrubber import PromptScrubber, ensure_user_rules, parse_rules
 from crop_editor import CropEditor
 from sorters.crop_tool import DEFAULT_CROP_PRESET, CropRect
-from sorters.dataset_builder import (Composed, DatasetItem, DatasetSettings, WriteResult, badges,
-                                     compose_caption, ensure_style_rules, prepare_image,
-                                     write_dataset)
+from sorters.dataset_builder import (MANIFEST_NAME, Composed, DatasetItem, DatasetSettings,
+                                     WriteResult, badges, compose_caption, ensure_style_rules,
+                                     prepare_image, write_dataset)
 
 SORTER_DIR = Path(__file__).resolve().parent
 SENTENCE_TASK = "<MORE_DETAILED_CAPTION>"
@@ -312,6 +312,10 @@ class DatasetWindow(ctk.CTkToplevel):
             return None
         if not any(it.ticked for it in self.items):
             self._status("Nothing ticked to write")
+            return None
+        if (self.dataset_dir / MANIFEST_NAME).is_file() and not messagebox.askyesno(
+                "Write dataset", "Replace the files this dataset wrote before? "
+                "Your own files in the folder are kept.", parent=self):
             return None
         snapshot = [copy.copy(it) for it in self.items]     # edits during the write wait
         self._writing = True

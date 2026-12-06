@@ -5,7 +5,10 @@
 # Lines starting with re: are regular expressions and run first.
 # This file is copied into each dataset as style_rules.txt; edit that copy.
 
-re:^an? (vintage )?(illustration|painting|drawing) (of|from) [^,]*?about => (remove)
+re:^an? (vintage )?(illustration|painting|drawing) (of|from) [^,]*?\babout\b(?!\s+to\b) => (remove)
+# Openings like "A vintage pin-up illustration of", "An oil painting of", "A retro poster showing":
+# without this the plain rules below would leave "A of ..." behind.
+re:^an? ((vintage|retro|realistic|artistic|pin-?up|oil|watercolou?r|comic( book)?|traditional( media)?)(-style)?[ ,]+)*(illustration|painting|drawing|poster|artwork|depiction) (of|showing|depicting)\s+ => (remove)
 
 vintage => (remove)
 retro => (remove)
