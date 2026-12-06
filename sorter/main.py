@@ -400,6 +400,7 @@ class SorterV2:
         white_level = _pct_input("White level — brighter (and colorless) = white", 90)
         gray_sat = _pct_input("Color purity — below this saturation = gray", 15)
         neutral_dominance = _pct_input("Neutral dominance — % neutral needed to beat top color", 75)
+        people_mode = input("People mode — ignore skin so people photos sort by clothes/room? (y/n, default=n): ").strip().lower() == 'y'
         
         # Confirmation
         print(f"\n📋 CONFIRMATION:")
@@ -415,7 +416,8 @@ class SorterV2:
             else:
                 print(f"   Naming: color_img# format (e.g. red_img1.png)")
         print(f"   Tuning: Black {black_level:.0%} / White {white_level:.0%} / Purity {gray_sat:.0%} / Neutral dom. {neutral_dominance:.0%}")
-        
+        print(f"   People mode: {'ON (skin ignored)' if people_mode else 'Off'}")
+
         if input("\nProceed? (y/n): ").strip().lower() != 'y':
             print("❌ Operation cancelled")
             return
@@ -433,6 +435,7 @@ class SorterV2:
             white_level=white_level,
             gray_sat=gray_sat,
             neutral_dominance=neutral_dominance,
+            people_mode=people_mode,
             rename_files=rename_files,
             user_prefix=user_prefix
         )

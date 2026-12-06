@@ -20,6 +20,15 @@ NEUTRAL_CATEGORIES = ('Black', 'White', 'Gray')
 CHROMATIC_CATEGORIES = ('Red', 'Orange', 'Yellow', 'Green', 'Cyan',
                         'Blue', 'Purple', 'Pink', 'Brown')
 
+# People mode tuning (tested on ~900 real photos of people, 2026-12-05)
+PEOPLE_MIN_NONSKIN = 0.15     # below this much non-skin, ignore people mode
+PEOPLE_PALE_TINT_SAT = 0.10   # pale tint = saturation within this of Color purity...
+PEOPLE_PALE_TINT_VAL = 0.75   # ...and brighter than this -> counts as neutral
+PEOPLE_WHITE_OFFSET = 0.20    # room is White if its mean brightness >= White level - this
+PEOPLE_CLOSEUP_SKIN = 0.35    # skin share that marks a close-up
+PEOPLE_CLOSEUP_BLACK = 0.15   # black share (of non-skin) that makes a close-up Black
+
+
 class ColorSorter:
     """Color sorting via HSV pixel voting with chromatic priority.
 
@@ -27,9 +36,34 @@ class ColorSorter:
     saturation thresholds for black/white/gray), then the image takes the
     plurality color. Neutrals only win when they exceed neutral_dominance,
     so a subject on a dark background sorts by the subject's color.
+
+    People mode drops skin pixels from the vote, so photos of people sort
+    by their clothes and surroundings instead of all landing in Brown.
     """
 
     ANALYSIS_SIZE = 128  # thumbnail edge used for pixel voting
+
+    @staticmethod
+    def is_skin_pixel(r, g, b, h, s, v):
+        """True if an RGB pixel (0..255, with its HSV 0..1) looks like skin.
+
+        Classic YCbCr skin box plus HSV guards: warm hue, moderate
+        saturation, and deep saturated reds (lingerie, walls, lipstick)
+        excluded.
+        """
+        if r <= b:
+            return False
+        hue = h * 360.0
+        if not (hue < 50 or hue >= 340) or not (0.10 <= s <= 0.62):
+            return False
+        if (hue < 8 or hue >= 340) and s > 0.45:
+            return False
+        y = 0.299 * r + 0.587 * g + 0.114 * b
+        if y <= 50:
+            return False
+        cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
+        cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b
+        return 85 <= cb <= 135 and 135 <= cr <= 180
 
     def __init__(self, logger: SortLogger = None):
         self.logger = logger or SortLogger()
@@ -68,56 +102,111 @@ class ColorSorter:
             return 'Purple'
         return 'Pink'  # 290..345 magenta range
 
+    @staticmethod
+    def _pick(votes, neutral_dominance):
+        """Chromatic priority over a vote Counter -> (category, breakdown)."""
+        total = sum(votes.values())
+        if total == 0:
+            return "Unknown", {}
+
+        breakdown = {cat: n / total for cat, n in votes.items()}
+        neutral_share = sum(breakdown.get(c, 0.0) for c in NEUTRAL_CATEGORIES)
+
+        chromatic = {c: breakdown[c] for c in breakdown if c in CHROMATIC_CATEGORIES}
+        neutrals = {c: breakdown[c] for c in breakdown if c in NEUTRAL_CATEGORIES}
+
+        # Chromatic priority: strongest color wins unless the image
+        # is overwhelmingly neutral.
+        if chromatic and neutral_share < neutral_dominance:
+            category = max(chromatic, key=chromatic.get)
+        elif neutrals:
+            category = max(neutrals, key=neutrals.get)
+        elif chromatic:
+            category = max(chromatic, key=chromatic.get)
+        else:
+            return "Unknown", {}
+        return category, breakdown
+
     def classify_image(self, image_path, black_level=0.12, white_level=0.90,
-                       gray_sat=0.15, neutral_dominance=0.75):
+                       gray_sat=0.15, neutral_dominance=0.75, people_mode=False):
         """Classify an image into a color category by pixel voting.
 
         Returns (category, breakdown) where breakdown maps category -> share
-        (0..1) of pixels, or ("Unknown", {}) on failure.
+        (0..1) of pixels, or ("Unknown", {}) on failure. In people mode the
+        shares are of the non-skin pixels and breakdown['Skin'] holds the
+        share of the whole image that was skin.
         """
         try:
             with Image.open(image_path) as img:
                 if img.mode != 'RGB':
                     img = img.convert('RGB')
                 img.thumbnail((self.ANALYSIS_SIZE, self.ANALYSIS_SIZE))
-                pixels = img.getdata()
+                pixels = list(img.getdata())
 
-                votes = Counter()
-                for r, g, b in pixels:
-                    h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-                    votes[self.classify_pixel(h, s, v, black_level, white_level, gray_sat)] += 1
+            hsv = [colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0) for r, g, b in pixels]
 
-                total = sum(votes.values())
-                if total == 0:
-                    return "Unknown", {}
+            if people_mode:
+                result = self._classify_people(pixels, hsv, black_level, white_level,
+                                               gray_sat, neutral_dominance)
+                if result is not None:
+                    return result
 
-                breakdown = {cat: n / total for cat, n in votes.items()}
-                neutral_share = sum(breakdown.get(c, 0.0) for c in NEUTRAL_CATEGORIES)
-
-                chromatic = {c: breakdown[c] for c in breakdown if c in CHROMATIC_CATEGORIES}
-                neutrals = {c: breakdown[c] for c in breakdown if c in NEUTRAL_CATEGORIES}
-
-                # Chromatic priority: strongest color wins unless the image
-                # is overwhelmingly neutral.
-                if chromatic and neutral_share < neutral_dominance:
-                    category = max(chromatic, key=chromatic.get)
-                elif neutrals:
-                    category = max(neutrals, key=neutrals.get)
-                elif chromatic:
-                    category = max(chromatic, key=chromatic.get)
-                else:
-                    return "Unknown", {}
-
-                return category, breakdown
+            votes = Counter(self.classify_pixel(h, s, v, black_level, white_level, gray_sat)
+                            for h, s, v in hsv)
+            return self._pick(votes, neutral_dominance)
 
         except Exception as e:
             self.logger.log_error(f"Error analyzing color for {image_path}: {e}")
             return "Unknown", {}
+
+    def _classify_people(self, pixels, hsv, black_level, white_level, gray_sat,
+                         neutral_dominance):
+        """People mode vote. Returns None when the image is almost all skin
+        (the caller then falls back to the classic vote)."""
+        votes = Counter()
+        light_v_sum = 0.0
+        light_n = 0
+        skin_n = 0
+        for (r, g, b), (h, s, v) in zip(pixels, hsv):
+            if self.is_skin_pixel(r, g, b, h, s, v):
+                skin_n += 1
+                continue
+            cat = self.classify_pixel(h, s, v, black_level, white_level, gray_sat)
+            # Near-white with a faint color cast (daylight on white walls)
+            # is a neutral, not Blue/Cyan/etc.
+            if (cat not in NEUTRAL_CATEGORIES and s < gray_sat + PEOPLE_PALE_TINT_SAT
+                    and v > PEOPLE_PALE_TINT_VAL):
+                cat = 'White' if v >= white_level else 'Gray'
+            if cat in ('White', 'Gray'):
+                light_v_sum += v
+                light_n += 1
+            votes[cat] += 1
+
+        total = len(pixels)
+        if total == 0 or (total - skin_n) < PEOPLE_MIN_NONSKIN * total:
+            return None
+
+        skin_share = skin_n / total
+        category, breakdown = self._pick(votes, neutral_dominance)
+
+        if category in ('White', 'Gray'):
+            # Close-up: the outfit is the subject, so black clothing wins.
+            if (skin_share >= PEOPLE_CLOSEUP_SKIN
+                    and breakdown.get('Black', 0.0) >= PEOPLE_CLOSEUP_BLACK):
+                category = 'Black'
+            else:
+                # Judge the room as a whole: a soft-lit white wall is White
+                # even when its pixels sit just under the White level.
+                mean_v = light_v_sum / light_n if light_n else 0.0
+                category = 'White' if mean_v >= white_level - PEOPLE_WHITE_OFFSET else 'Gray'
+
+        breakdown['Skin'] = skin_share
+        return category, breakdown
     
     def sort_by_color(self, source_dir, output_dir, move_files=False,
                      create_metadata=True, rename_files=False, user_prefix='',
                      black_level=0.12, white_level=0.90, gray_sat=0.15,
-                     neutral_dominance=0.75):
+                     neutral_dominance=0.75, people_mode=False):
         """
         Sort images by dominant color into categorized folders
 
@@ -133,6 +222,8 @@ class ColorSorter:
             gray_sat: Pixels below this saturation are neutral, not a color (0-1)
             neutral_dominance: Neutral share needed for black/white/gray to
                                beat the strongest color (0-1)
+            people_mode: Ignore skin pixels so photos of people sort by their
+                         clothes and surroundings instead of Brown
         """
         source_path = Path(source_dir)
         output_path = Path(output_dir)
@@ -147,6 +238,7 @@ class ColorSorter:
         self.logger.log_config("White level", f"{white_level:.2f}")
         self.logger.log_config("Color purity (gray sat)", f"{gray_sat:.2f}")
         self.logger.log_config("Neutral dominance", f"{neutral_dominance:.2f}")
+        self.logger.log_config("People mode", "ON (skin ignored)" if people_mode else "OFF")
         
         # Find all image files
         image_extensions = {'.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff', '.webp'}
@@ -185,12 +277,17 @@ class ColorSorter:
                 white_level=white_level,
                 gray_sat=gray_sat,
                 neutral_dominance=neutral_dominance,
+                people_mode=people_mode,
             )
 
             # Log top shares so surprising results are explainable
             if breakdown:
-                top = sorted(breakdown.items(), key=lambda kv: kv[1], reverse=True)[:3]
+                skin = breakdown.get('Skin')
+                colors = {c: p for c, p in breakdown.items() if c != 'Skin'}
+                top = sorted(colors.items(), key=lambda kv: kv[1], reverse=True)[:3]
                 shares = ", ".join(f"{c} {p:.0%}" for c, p in top)
+                if skin is not None:
+                    shares = f"skin {skin:.0%} | " + shares
                 self.logger.log_info(f"  {image_file.name}: {shares} -> {color_category}")
 
             # Track statistics
@@ -298,6 +395,7 @@ class ColorSorter:
                     f.write(f"White Level: {white_level}\n")
                     f.write(f"Color Purity (gray sat): {gray_sat}\n")
                     f.write(f"Neutral Dominance: {neutral_dominance}\n")
+                    f.write(f"People Mode: {people_mode}\n")
                 
                 self.logger.log_file_operation("CREATED", "metadata", str(metadata_file))
             

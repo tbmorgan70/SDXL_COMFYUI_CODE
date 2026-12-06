@@ -1,16 +1,19 @@
 # 📌 Version Information
 
-**Last Updated:** November 22, 2026
+**Last Updated:** December 5, 2026
 
 ---
 
-## 🎯 Repository Version: 3.9.0
+## 🎯 Repository Version: 3.10.0
 
-**Release Date:** November 22, 2026  
+**Release Date:** December 5, 2026  
 **Status:** ✅ Released  
-**Codename:** "Prompt Scrubber"
+**Codename:** "People Mode"
 
-### What's New in 3.9:
+### What's New in 3.10:
+- ✅ **Sorter 3.9** — People mode for Sort by Color: skin is ignored, so photos of people sort by clothes and room instead of Brown (Brown 429 → 175 of 898 test photos)
+
+### What Was New in 3.9:
 - ✅ **Sorter 3.8** — Prompt Scrubber: Civitai Prep rewrites words Civitai flags, using your own `scrub_rules.txt`, and lists images with words that have no safe rewrite in `scrub_report.txt`
 - ✅ Design and plan: [docs/superpowers/specs/2026-11-22-prompt-scrubber-design.md](docs/superpowers/specs/2026-11-22-prompt-scrubber-design.md)
 
@@ -87,10 +90,10 @@
 
 ## 🛠️ Component Versions
 
-### Main Sorter - **v3.8.0** ✅ Production Ready
+### Main Sorter - **v3.9.0** ✅ Production Ready
 **Location:** `sorter/`  
 **Status:** Active Development  
-**Last Updated:** November 22, 2026
+**Last Updated:** December 5, 2026
 
 #### Features:
 - Sort by Base Checkpoint (SDXL, Pony, etc.)

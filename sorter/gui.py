@@ -1165,6 +1165,15 @@ class SorterGUI(ctk.CTk):
         self.color_neutral_var = _slider_row(
             "Neutral dominance", 0.75, "% black/white/gray needed to beat the top color")
 
+        # People mode toggle
+        people_row = ctk.CTkFrame(self.color_frame)
+        people_row.pack(fill="x", padx=15, pady=(5, 2))
+        self.color_people_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(people_row, text="🧍 People mode", variable=self.color_people_var).pack(side="left")
+        ctk.CTkLabel(people_row,
+                     text="ignore skin: sort by clothes & room instead of Brown (close-ups in black → Black)",
+                     text_color="#888", font=ctk.CTkFont(size=10)).pack(side="left", padx=(10, 0))
+
         # Info
         info_label = ctk.CTkLabel(self.color_frame,
                                  text="🌈 Sorts by the strongest color unless the image is mostly neutral — lower Neutral dominance to favor Black/White/Gray less",
@@ -2691,6 +2700,7 @@ class SorterGUI(ctk.CTk):
         white_level = self.color_white_var.get()
         gray_sat = self.color_graysat_var.get()
         neutral_dominance = self.color_neutral_var.get()
+        people_mode = self.color_people_var.get()
 
         # Confirm operation
         operation = "MOVE" if move_files else "COPY"
@@ -2704,7 +2714,8 @@ class SorterGUI(ctk.CTk):
             f"   Metadata files: {'Yes' if create_metadata else 'No'}\n" +
             f"   Rename files: {'Yes' if rename_files else 'No'}\n" +
             (f"   Prefix: '{user_prefix}' (e.g. {user_prefix}_red_img1.png)\n" if rename_files and user_prefix else "") +
-            f"   Black {black_level:.0%} / White {white_level:.0%} / Purity {gray_sat:.0%} / Neutral dom. {neutral_dominance:.0%}\n\n" +
+            f"   Black {black_level:.0%} / White {white_level:.0%} / Purity {gray_sat:.0%} / Neutral dom. {neutral_dominance:.0%}\n" +
+            f"   People mode: {'ON (skin ignored)' if people_mode else 'Off'}\n\n" +
             f"Proceed with color sorting?"
         )
         
@@ -2737,8 +2748,9 @@ class SorterGUI(ctk.CTk):
                     white_level=white_level,
                     gray_sat=gray_sat,
                     neutral_dominance=neutral_dominance,
+                    people_mode=people_mode,
                 )
-                
+
                 if success:
                     progress_window.enqueue(("log", "✅ COLOR SORTING COMPLETE!"))
                     if self.color_civitai_var.get():

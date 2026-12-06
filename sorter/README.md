@@ -11,6 +11,7 @@
 - **🖼️ Manual Sort (Triage)** — keyboard-driven visual gallery: view full-size, press 1-4 to bucket each image into custom-named folders (plus Trash), then execute the moves
 - **🔍 Find Duplicates (3.7)** — scan the folders you pick, review identical copies in bulk and look-alikes in pre-ticked pages, keep the highest-resolution copy; extras go to a restorable `_duplicates_trash`
 - **✂️ Manual Crop (3.6)** — press C in Triage (or use the Manual Crop mode): a fixed frame at an exact preset size with the image floating underneath; drag, scroll, Enter saves a metadata-preserving copy to `cropped__<W>x<H>/`
+- **🧍 People mode for Sort by Color (3.9)** — ignores skin so photos of people sort by clothes and room instead of Brown; white rooms go White, close-ups in black go Black
 - **🌈 Color engine rewrite** — HSV pixel voting with chromatic priority; dark images classify correctly and four intuitive sliders replace the old dark threshold
 
 See [CHANGELOG.md](CHANGELOG.md) for full details.
@@ -63,7 +64,8 @@ python main.py
 ### 🌈 Sort by Color
 - Organizes by dominant colors (red, blue, green, etc.)
 - Supports all image formats (PNG, JPG, GIF, BMP, TIFF, WebP)
-- Configurable dark threshold
+- Four sliders: Black level, White level, Color purity, Neutral dominance
+- **🧍 People mode** — leaves skin out of the vote, so photos of people sort by clothes and surroundings
 
 ### 📂 Flatten Image Folders
 - Consolidates nested folders into one directory

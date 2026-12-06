@@ -1,7 +1,7 @@
-# Sorter 3.8.1 - Prompt Scrubber for Civitai Prep; title bar shows the real version
-VERSION = "3.8.1"
-BUILD_DATE = "2026-11-22"
-DESCRIPTION = "Advanced ComfyUI Image Organizer - Prompt Scrubber (3.8.1)"
+# Sorter 3.9.0 - People mode for Sort by Color
+VERSION = "3.9.0"
+BUILD_DATE = "2026-12-05"
+DESCRIPTION = "Advanced ComfyUI Image Organizer - People mode for Sort by Color (3.9.0)"
 
 # Features included in this build:
 FEATURES = [
@@ -28,7 +28,8 @@ FEATURES = [
     "Extract: AI Upscale When Needed",            # v3.5.0
     "Manual Crop (fixed frame, exact presets, metadata kept)",  # v3.6.0
     "Find Duplicates (Certain/Probable, highest-resolution keeper, restorable trash)",  # v3.7.0
-    "Prompt Scrubber for Civitai Prep",           # NEW in v3.8.0!
+    "Prompt Scrubber for Civitai Prep",           # v3.8.0
+    "Sort by Color: People mode (skin ignored)",  # NEW in v3.9.0!
     "View Session Logs",
     "Modern GUI Interface",
     "Command Line Interface",

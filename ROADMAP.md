@@ -1,6 +1,6 @@
 # 🗺️ Development Roadmap - Unified Repository
 
-## 🎯 Current Status (v3.9, Sorter 3.8.0 — November 2026)
+## 🎯 Current Status (v3.10, Sorter 3.9.0 — December 2026)
 - ✅ Repository consolidation complete
 - ✅ Clean folder structure implemented
 - ✅ Sorter 3.0 production ready (Extract Images, Manual Sort/Triage, HSV color engine)
@@ -16,11 +16,20 @@
 - ✅ 3.7.3: Triage crop waits for a bucket; output folder for Manual Sort / Manual Crop; starred crop sizes
 - ✅ Prompt Scrubber (3.8): Civitai Prep rewrites flagged prompt words from `scrub_rules.txt`, lists the rest
   in `scrub_report.txt`
+- ✅ People mode for Sort by Color (3.9): skin ignored, white rooms → White, close-ups in black → Black
 - ✅ HTML builders available
 - ✅ Legacy tools archived
 - 🗑️ CivitAI converter removed; standalone ImageExtractor deprecated
 
 ## ⏭️ Next Up
+
+- [ ] **Try People mode on a real batch** (Sort by Color → 🧍 People mode) and report which folders still
+  look wrong
+- [ ] People mode misses: close-ups with a light outfit but dark hair or heavy black tattoos go to Black;
+  warm wood floors and tan leather can be taken for skin. A person/face detector (YOLO is already
+  installed) could limit the skin mask to the person if these matter
+- [ ] Classic mode still sends soft-lit white rooms to Gray; consider moving People mode's whole-room
+  White/Gray split into classic mode too
 
 - [ ] **Try the Prompt Scrubber on a real upload batch** and grow `scrub_rules.txt` with whatever Civitai
   still flags

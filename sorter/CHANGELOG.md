@@ -2,6 +2,34 @@
 
 All notable changes to the Sorter project will be documented in this file.
 
+## [3.9.0] - 2026-12-05 - People mode for Sort by Color
+
+### ✨ Added
+
+- **🧍 People mode** checkbox on the Sort by Color tab (and a y/n prompt in the
+  CLI). Skin is left out of the vote, so photos of people sort by their clothes
+  and surroundings instead of nearly half landing in Brown. On a test set of 898
+  photos of people, Brown went from 429 to 175; what stays in Brown is mostly
+  warm-lit rooms, wood and brown clothing.
+- In People mode, when the room wins:
+  - **Close-ups in black go to Black.** If skin fills at least 35% of the frame
+    and at least 15% of the rest is black, the image goes to Black.
+  - **White vs Gray is judged on the room as a whole.** A soft-lit white wall
+    (pixels just under the White level) is White. The cut-off is the White level
+    slider minus 20%.
+  - **Daylight tint on white walls** (pale bluish or warm near-whites) counts as
+    White/Gray, not Blue or Cyan.
+- The session log shows the skin share per image (`skin 34% | Gray 53%, Black
+  18% -> Black`), and `color_info.txt` records `People Mode`.
+
+### Notes
+
+- People mode is off by default. With it off, results are identical to 3.8.1
+  (checked on all 898 test images).
+- Known misses: a close-up with a light outfit but dark hair or heavy black
+  tattoos can go to Black. Warm wood floors and tan leather sometimes count as
+  skin.
+
 ## [3.8.1] - 2026-11-22 - Version shown everywhere
 
 ### 🐛 Fixed
