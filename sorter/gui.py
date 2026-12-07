@@ -15,6 +15,7 @@ from tkinter import ttk, filedialog, messagebox
 import customtkinter as ctk
 from threading import Thread
 import queue
+from dataclasses import replace
 
 # Limit size of progress queue to avoid uncontrolled growth
 MAX_QUEUE_SIZE = 1000
@@ -44,6 +45,12 @@ from core.image_index import (ImageIndex, IndexCorrupt, rebuild_index,
 from sorters.duplicate_finder import (STRICTNESS, eta_text, find_sets, restore_all,
                                       empty_trash, trash_summary)
 from duplicates_window import DuplicatesWindow
+from dataset_window import DatasetWindow, default_factory as dataset_default_factory
+from sorters.dataset_builder import (CAPTION_FORMATS, DatasetSettings, PROMPTGEN_DEFAULT_DIR,
+                                     MANIFEST_NAME, apply_manifest, build_items,
+                                     load_manifest, safe_dataset_name)
+from core.captioner import (MIN_FREE_VRAM_GB, download_wd, free_vram_gb, wd_download_size,
+                            wd_present)
 from sorters.civitai_prep import CivitaiPrep
 from core.prompt_scrubber import ensure_user_rules, DEFAULT_RULES_NAME
 from version import VERSION as SORTER_VERSION
@@ -58,6 +65,10 @@ from PIL import Image
 DUP_SETTINGS_PATH = Path(current_dir) / "duplicate_finder_settings.json"
 CROP_FAVORITES_PATH = Path(current_dir) / "crop_favorites.json"
 DUP_INDEX_PATH = DEFAULT_INDEX_DB
+DATASET_SETTINGS_PATH = Path(current_dir) / "dataset_builder_settings.json"
+# Dataset Builder tagger menu labels -> the value stored in DatasetSettings / the settings file
+DATASET_TAGGERS = {"PromptGen (no download)": "promptgen", "WD tagger (better tags)": "wd"}
+DATASET_FORMATS = {"Tags + sentence": "tags+sentence", "Tags": "tags", "Sentence": "sentence"}
 
 # Set appearance mode and color theme
 ctk.set_appearance_mode("dark")  # "light" or "dark"
@@ -895,7 +906,7 @@ class SorterGUI(ctk.CTk):
         self.mode_menu = ctk.CTkOptionMenu(
             mode_inner, 
             variable=self.mode_var,
-            values=["Sort by Checkpoint", "Sort by LoRA Stack", "Search & Sort", "Sort by Color", "Flatten Images", "Extract Images", "AI Upscale", "Manual Sort (Triage)", "Manual Crop", "Find Duplicates", "Civitai Prep", "Generate Metadata", "View Session Logs"],
+            values=["Sort by Checkpoint", "Sort by LoRA Stack", "Search & Sort", "Sort by Color", "Flatten Images", "Extract Images", "AI Upscale", "Manual Sort (Triage)", "Manual Crop", "Find Duplicates", "Dataset Builder", "Civitai Prep", "Generate Metadata", "View Session Logs"],
             command=self._switch_mode
         )
         self.mode_menu.pack(side="left", padx=(10, 0))
@@ -914,6 +925,7 @@ class SorterGUI(ctk.CTk):
         self.manual_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.crop_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.dup_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
+        self.dataset_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.civitai_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.upscale_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.metadata_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
@@ -929,6 +941,7 @@ class SorterGUI(ctk.CTk):
         self._build_manual_form()
         self._build_crop_form()
         self._build_dup_form()
+        self._build_dataset_form()
         self._build_civitai_form()
         self._build_upscale_form()
         self._build_metadata_form()
@@ -1852,6 +1865,332 @@ class SorterGUI(ctk.CTk):
         window = DuplicatesWindow(self, index, certain, probable, self.log_message)
         window.bind("<Destroy>", lambda e: e.widget is window and self._dup_refresh_trash())
 
+    # ------------------------------------------------------------------ Dataset Builder
+
+    def _dataset_load_settings(self) -> dict:
+        try:
+            data = json.loads(Path(DATASET_SETTINGS_PATH).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+
+        def text(key, default=""):
+            value = data.get(key)
+            return value if isinstance(value, str) else default
+
+        threshold = data.get("wd_threshold")
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) \
+                or not 0 < threshold <= 1:
+            threshold = 0.35
+        folders = data.get("folders")
+        caption_format = text("caption_format")
+        tagger = text("tagger")
+        return {"folders": [f for f in folders if isinstance(f, str)] if isinstance(folders, list) else [],
+                "output_root": text("output_root"),
+                "name": text("name"),
+                "trigger": text("trigger"),
+                "caption_format": caption_format if caption_format in CAPTION_FORMATS else "tags+sentence",
+                "tagger": tagger if tagger in DATASET_TAGGERS.values() else "promptgen",
+                "wd_threshold": float(threshold),
+                "promptgen_dir": text("promptgen_dir", PROMPTGEN_DEFAULT_DIR) or PROMPTGEN_DEFAULT_DIR}
+
+    def _dataset_threshold(self):
+        """The WD threshold typed in the form, None when it isn't a number in (0, 1]."""
+        try:
+            value = float(self.dataset_threshold_entry.get().strip())
+        except ValueError:
+            return None
+        return value if 0 < value <= 1 else None
+
+    def _dataset_settings(self) -> DatasetSettings:
+        """What the form currently says (the name is not validated here)."""
+        threshold = self._dataset_threshold()
+        return DatasetSettings(
+            name=self.dataset_name_entry.get().strip(),
+            output_root=self.dataset_root_entry.get().strip(),
+            trigger=self.dataset_trigger_entry.get().strip(),
+            caption_format=DATASET_FORMATS.get(self.dataset_format_var.get(), "tags+sentence"),
+            tagger=DATASET_TAGGERS.get(self.dataset_tagger_var.get(), "promptgen"),
+            wd_threshold=threshold if threshold is not None else 0.35,
+            promptgen_dir=self.dataset_promptgen_entry.get().strip() or PROMPTGEN_DEFAULT_DIR)
+
+    def _dataset_save_settings(self, *_ignored) -> None:
+        s = self._dataset_settings()
+        try:
+            Path(DATASET_SETTINGS_PATH).write_text(json.dumps(
+                {"folders": self.dataset_folders, "output_root": s.output_root, "name": s.name,
+                 "trigger": s.trigger, "caption_format": s.caption_format, "tagger": s.tagger,
+                 "wd_threshold": s.wd_threshold, "promptgen_dir": s.promptgen_dir},
+                indent=2), encoding="utf-8")
+        except OSError as e:
+            self.log_message(f"⚠ Couldn't save dataset builder settings: {e}")
+
+    def _build_dataset_form(self):
+        """Build the Dataset Builder form."""
+        f = self.dataset_frame
+        saved = self._dataset_load_settings()
+        self.dataset_folders = saved["folders"]
+        self._dataset_factory = dataset_default_factory
+
+        def entry_row(label, value, width=380, placeholder=""):
+            row = ctk.CTkFrame(f)
+            row.pack(fill="x", padx=15, pady=5)
+            ctk.CTkLabel(row, text=label, width=130, anchor="w").pack(side="left")
+            entry = ctk.CTkEntry(row, width=width, placeholder_text=placeholder)
+            entry.pack(side="left", padx=(10, 0))
+            if value:
+                entry.insert(0, value)
+            entry.bind("<FocusOut>", self._dataset_save_settings)
+            return row, entry
+
+        row = ctk.CTkFrame(f)
+        row.pack(fill="x", padx=15, pady=(15, 5))
+        ctk.CTkLabel(row, text="Folders to build from:").pack(side="left")
+        ctk.CTkButton(row, text="➕ Add folder", width=110,
+                      command=self._dataset_add_folder).pack(side="left", padx=(10, 4))
+        ctk.CTkButton(row, text="➖ Remove selected", width=140, fg_color="#555",
+                      command=self._dataset_remove_folder).pack(side="left", padx=4)
+        self.dataset_listbox = tk.Listbox(f, height=4, selectmode="extended", bg="#2b2b2b",
+                                          fg="#dddddd", selectbackground="#1f6aa5",
+                                          highlightthickness=0, borderwidth=0)
+        self.dataset_listbox.pack(fill="x", padx=15, pady=5)
+
+        row, self.dataset_root_entry = entry_row("Output folder:", saved["output_root"],
+                                                 placeholder="datasets are made inside this folder")
+        ctk.CTkButton(row, text="Browse…", width=80,
+                      command=self._dataset_browse_root).pack(side="left", padx=10)
+        _, self.dataset_name_entry = entry_row("Dataset name:", saved["name"], width=220,
+                                               placeholder="e.g. mychar")
+        _, self.dataset_trigger_entry = entry_row("Trigger word:", saved["trigger"], width=220,
+                                                  placeholder="optional, e.g. zxc woman")
+
+        fmt_row = ctk.CTkFrame(f)
+        fmt_row.pack(fill="x", padx=15, pady=5)
+        ctk.CTkLabel(fmt_row, text="Caption format:", width=130, anchor="w").pack(side="left")
+        format_label = next(k for k, v in DATASET_FORMATS.items() if v == saved["caption_format"])
+        self.dataset_format_var = ctk.StringVar(value=format_label)
+        ctk.CTkSegmentedButton(fmt_row, values=list(DATASET_FORMATS), variable=self.dataset_format_var,
+                               command=self._dataset_save_settings).pack(side="left", padx=(10, 0))
+
+        self.dataset_tagger_row = ctk.CTkFrame(f)
+        self.dataset_tagger_row.pack(fill="x", padx=15, pady=5)
+        ctk.CTkLabel(self.dataset_tagger_row, text="Tagger:", width=130, anchor="w").pack(side="left")
+        tagger_label = next(k for k, v in DATASET_TAGGERS.items() if v == saved["tagger"])
+        self.dataset_tagger_var = ctk.StringVar(value=tagger_label)
+        ctk.CTkOptionMenu(self.dataset_tagger_row, variable=self.dataset_tagger_var,
+                          values=list(DATASET_TAGGERS), width=220,
+                          command=self._dataset_tagger_changed).pack(side="left", padx=(10, 0))
+
+        self.dataset_threshold_row, self.dataset_threshold_entry = entry_row(
+            "WD threshold:", f"{saved['wd_threshold']:g}", width=70)
+        self.dataset_threshold_row.pack_forget()
+
+        row, self.dataset_promptgen_entry = entry_row("PromptGen folder:", saved["promptgen_dir"])
+        ctk.CTkButton(row, text="Browse…", width=80,
+                      command=self._dataset_browse_promptgen).pack(side="left", padx=10)
+
+        ctk.CTkButton(f, text="📚 Build…", width=140, command=self._dataset_build
+                      ).pack(anchor="w", padx=15, pady=(10, 5))
+        ctk.CTkLabel(
+            f,
+            text="📚 Pick a few folders of images; Sorter finds duplicates, lets you crop and caption\n"
+                 "them, and writes a training-ready folder (images + .txt captions) you can re-open later.",
+            text_color="#aaa", font=ctk.CTkFont(size=11), justify="left",
+        ).pack(padx=15, pady=(5, 15), anchor="w")
+
+        self._dataset_refresh_list()
+        self._dataset_tagger_changed()
+
+    def _dataset_tagger_changed(self, *_ignored) -> None:
+        """The WD threshold only means something for the WD tagger."""
+        if DATASET_TAGGERS.get(self.dataset_tagger_var.get()) == "wd":
+            if not self.dataset_threshold_row.winfo_manager():
+                self.dataset_threshold_row.pack(fill="x", padx=15, pady=5,
+                                                after=self.dataset_tagger_row)
+        else:
+            self.dataset_threshold_row.pack_forget()
+        self._dataset_save_settings()
+
+    def _dataset_refresh_list(self) -> None:
+        self.dataset_listbox.delete(0, "end")
+        for folder in self.dataset_folders:
+            self.dataset_listbox.insert("end", folder)
+
+    def _dataset_add_folder(self) -> None:
+        start = self.dataset_folders[-1] if self.dataset_folders else r"D:\ComfyUI_windows_portable\ComfyUI\output"
+        directory = filedialog.askdirectory(title="Add a folder of images", initialdir=start)
+        if not directory:
+            return
+        folder = str(Path(directory).resolve())
+        if folder not in self.dataset_folders:
+            self.dataset_folders.append(folder)
+            self._dataset_save_settings()
+            self._dataset_refresh_list()
+
+    def _dataset_remove_folder(self) -> None:
+        for i in sorted(self.dataset_listbox.curselection(), reverse=True):
+            del self.dataset_folders[i]
+        self._dataset_save_settings()
+        self._dataset_refresh_list()
+
+    def _dataset_browse(self, entry, title) -> None:
+        directory = filedialog.askdirectory(title=title, initialdir=entry.get().strip() or None)
+        if directory:
+            entry.delete(0, "end")
+            entry.insert(0, str(Path(directory).resolve()))
+            self._dataset_save_settings()
+
+    def _dataset_browse_root(self) -> None:
+        self._dataset_browse(self.dataset_root_entry, "Folder to make the dataset in")
+
+    def _dataset_browse_promptgen(self) -> None:
+        self._dataset_browse(self.dataset_promptgen_entry, "Florence-2 PromptGen model folder")
+
+    def _dataset_build(self) -> None:
+        """Validate the form, settle the tagger and GPU questions, then index and open the window."""
+        settings = self._dataset_settings()
+        title = "Dataset Builder"
+        name = safe_dataset_name(settings.name)
+        if name is None:
+            messagebox.showerror(title, "That dataset name can't be used as a folder name. Use letters, "
+                                        "numbers, spaces, dashes or underscores (no \\ / : * ? \" < > |).")
+            return
+        settings.name = name
+        if not self.dataset_folders:
+            messagebox.showerror(title, "Add at least one folder of images to build from.")
+            return
+        if not settings.output_root or not os.path.isdir(settings.output_root):
+            messagebox.showerror(title, "Choose an output folder that exists; the dataset folder is "
+                                        "made inside it.")
+            return
+        if not os.path.isdir(settings.promptgen_dir):
+            messagebox.showerror(title, f"The PromptGen model folder wasn't found:\n{settings.promptgen_dir}\n\n"
+                                        "Browse to your Florence-2 PromptGen folder.")
+            return
+        if settings.tagger == "wd" and self._dataset_threshold() is None:
+            messagebox.showerror(title, "The WD threshold must be a number above 0 and up to 1 (e.g. 0.35).")
+            return
+        self._dataset_save_settings()
+        folders = list(self.dataset_folders)
+
+        if settings.tagger == "wd" and not wd_present():
+            try:
+                size = f" ({wd_download_size() / 1e9:.1f} GB)"
+            except Exception:
+                size = ""
+            if messagebox.askyesno(title, f"Download the WD tagger{size} from Hugging Face?"):
+                self._dataset_download_wd(settings, folders)
+                return
+            settings = replace(settings, tagger="promptgen")    # this run only; the saved choice stays
+        self._dataset_check_gpu(settings, folders)
+
+    def _dataset_download_wd(self, settings, folders) -> None:
+        progress_window = ProgressWindow(self, "Downloading the WD tagger")
+
+        def run():
+            error = None
+            try:
+                download_wd(progress=lambda name: progress_window.enqueue(
+                    ("operation", f"Downloading {name}…")))
+            except Exception as e:
+                error = e
+            self.after(0, self._dataset_wd_downloaded, progress_window, settings, folders, error)
+
+        Thread(target=run, daemon=True).start()
+
+    def _dataset_wd_downloaded(self, progress_window, settings, folders, error) -> None:
+        try:
+            progress_window.destroy()
+        except Exception:
+            pass
+        if error is not None:
+            messagebox.showerror("Dataset Builder",
+                                 f"Couldn't download the WD tagger: {error}\n\n"
+                                 "Using PromptGen tags for this run.")
+            settings = replace(settings, tagger="promptgen")
+        self._dataset_check_gpu(settings, folders)
+
+    def _dataset_check_gpu(self, settings, folders) -> None:
+        free = free_vram_gb()
+        if free is None:
+            question = "No NVIDIA GPU found — captioning will run on the CPU and be slow. Continue?"
+        elif free < MIN_FREE_VRAM_GB:
+            question = (f"Only {free:.1f} GB of graphics memory is free "
+                        "(ComfyUI may be running). Continue anyway?")
+        else:
+            question = None
+        if question and not messagebox.askyesno("Dataset Builder", question):
+            return
+        self._dataset_start(settings, folders)
+
+    def _dataset_start(self, settings, folders) -> None:
+        try:
+            index = ImageIndex(DUP_INDEX_PATH)
+        except IndexCorrupt:
+            if not messagebox.askyesno(
+                    "Damaged index",
+                    "The image index is damaged. Move it aside and build a new one?"):
+                return
+            rebuild_index(DUP_INDEX_PATH)
+            index = ImageIndex(DUP_INDEX_PATH)
+
+        progress_window = ProgressWindow(self, "Building Dataset")
+        started = []
+
+        def scan_progress(done, total, name):
+            if not started:
+                started.append(time.monotonic())
+            eta = eta_text(done, total, time.monotonic() - started[0])
+            progress_window.enqueue(("progress", (done, total, f"{eta} · {name}" if eta else name)))
+
+        def run():
+            try:
+                progress_window.enqueue(("operation", "Indexing images…"))
+                stats = index.scan(
+                    folders,
+                    progress=scan_progress,
+                    cancel=lambda: self._dup_should_cancel(progress_window))
+                for missing in stats.missing_folders:
+                    progress_window.enqueue(("log", f"⚠ Folder not found: {missing}"))
+                summary = (f"📚 Indexed {stats.found} images ({stats.hashed} read, "
+                           f"{stats.cached} from cache, {stats.errors} unreadable)")
+                progress_window.enqueue(("log", summary))
+                self.after(0, self.log_message, summary)
+                if stats.cancelled:
+                    progress_window.enqueue(("complete", False))
+                    return
+                progress_window.enqueue(("operation", "Grouping duplicates…"))
+                rows = index.rows(folders)
+                certain, probable = find_sets(rows, "Normal", index.not_duplicate_pairs())
+                items = build_items(rows, certain, probable, index.error_rows(folders))
+                dataset_dir = Path(settings.output_root) / settings.name
+                manifest = load_manifest(dataset_dir) if (dataset_dir / MANIFEST_NAME).is_file() else None
+                if manifest is not None:
+                    try:
+                        apply_manifest(items, manifest, dataset_dir)
+                    except Exception as e:
+                        self.after(0, self.log_message,
+                                   f"⚠ Couldn't restore the saved choices for {settings.name}: {e}")
+                progress_window.enqueue(("complete", True))
+                self.after(0, self._dataset_open_window, progress_window, index, items, settings)
+            except Exception as e:
+                progress_window.enqueue(("error", str(e)))
+                self.logger.log_error(f"Dataset build failed: {e}", folders[0], "Dataset Builder")
+
+        Thread(target=run, daemon=True).start()
+
+    def _dataset_open_window(self, progress_window, index, items, settings) -> None:
+        try:
+            progress_window.destroy()
+        except Exception:
+            pass
+        if not items:
+            messagebox.showinfo("Dataset Builder", "No images found in those folders.")
+            return
+        DatasetWindow(self, index, items, settings, self.log_message,
+                      captioner_factory=self._dataset_factory, sorter_dir=Path(current_dir))
+
     def manual_crop(self):
         """Open the crop-only triage window for the selected folder."""
         if not self.source_dir or not os.path.isdir(self.source_dir):
@@ -2315,7 +2654,7 @@ class SorterGUI(ctk.CTk):
     def _switch_mode(self, choice=None):
         """Switch between different sorting modes"""
         # Hide all frames
-        for frame in [self.checkpoint_frame, self.lora_frame, self.search_frame, self.color_frame, self.flatten_frame, self.extract_frame, self.upscale_frame, self.manual_frame, self.crop_frame, self.dup_frame, self.civitai_frame, self.metadata_frame, self.logs_frame]:
+        for frame in [self.checkpoint_frame, self.lora_frame, self.search_frame, self.color_frame, self.flatten_frame, self.extract_frame, self.upscale_frame, self.manual_frame, self.crop_frame, self.dup_frame, self.dataset_frame, self.civitai_frame, self.metadata_frame, self.logs_frame]:
             frame.pack_forget()
         
         # Show selected frame
@@ -2351,6 +2690,9 @@ class SorterGUI(ctk.CTk):
             self.dup_frame.pack(fill="x", padx=0, pady=0)
             self._dup_refresh_trash()
             self.log_message("🔍 Find duplicates mode selected")
+        elif mode == "Dataset Builder":
+            self.dataset_frame.pack(fill="x", padx=0, pady=0)
+            self.log_message("📚 Dataset builder mode selected")
         elif mode == "Civitai Prep":
             self.civitai_frame.pack(fill="x", padx=0, pady=0)
             self.log_message("🏷️ Civitai Prep mode selected")
@@ -2391,6 +2733,8 @@ class SorterGUI(ctk.CTk):
             self.manual_crop()
         elif mode == "Find Duplicates":
             self.find_duplicates()
+        elif mode == "Dataset Builder":
+            self._dataset_build()
         elif mode == "Civitai Prep":
             self.civitai_prep()
         elif mode == "Generate Metadata":
