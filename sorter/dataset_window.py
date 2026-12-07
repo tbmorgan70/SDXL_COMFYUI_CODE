@@ -67,9 +67,10 @@ def default_factory(settings: DatasetSettings) -> Tuple[object, Optional[object]
 
 def model_names(settings: DatasetSettings) -> Tuple[str, str]:
     """(sentence, tags) cache keys — the names the default factory's models carry,
-    known without loading them."""
-    from core.captioner import PromptGen, WDTagger
-    return PromptGen.name, (WDTagger.name if settings.tagger == WD_TAGGER else PromptGen.name)
+    known without loading them. WD tags are keyed per threshold."""
+    from core.captioner import PromptGen, wd_cache_name
+    return PromptGen.name, (wd_cache_name(settings.wd_threshold) if settings.tagger == WD_TAGGER
+                            else PromptGen.name)
 
 
 def _listing(lines: List[str], limit: int = 20) -> str:

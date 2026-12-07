@@ -44,6 +44,50 @@ def test_free_vram_gb_is_none_or_positive():
     assert v is None or v > 0
 
 
+def test_promptgen_processor_failure_releases_the_loaded_model(monkeypatch):
+    import weakref
+    import transformers
+    import core.captioner as captioner
+
+    loaded = []
+
+    class FakeModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+    def fake_model(*a, **k):
+        model = FakeModel()
+        loaded.append(weakref.ref(model))
+        return model
+
+    def broken_processor(*a, **k):
+        raise OSError("preprocessor_config.json missing")
+
+    released = []
+    monkeypatch.setattr(transformers.AutoModelForCausalLM, "from_pretrained", fake_model)
+    monkeypatch.setattr(transformers.AutoProcessor, "from_pretrained", broken_processor)
+    monkeypatch.setattr(captioner, "_release_gpu",
+                        lambda: released.append([ref() is None for ref in loaded]))
+    with pytest.raises(OSError, match="preprocessor_config"):
+        PromptGen("unused", device="cpu")
+    assert released == [[True]]          # the model was dropped before the GPU cache was emptied
+
+
+def test_wd_cache_key_includes_the_threshold():
+    from core.captioner import WDTagger, wd_cache_name
+    from dataset_window import model_names
+    from sorters.dataset_builder import DatasetSettings
+
+    low = DatasetSettings(name="x", output_root="x", tagger="wd", wd_threshold=0.35)
+    high = DatasetSettings(name="x", output_root="x", tagger="wd", wd_threshold=0.5)
+    assert model_names(low)[1] == wd_cache_name(0.35) == f"{WDTagger.name}@0.35"
+    assert model_names(high)[1] == f"{WDTagger.name}@0.5"
+    assert model_names(DatasetSettings(name="x", output_root="x"))[1] == PromptGen.name
+
+
 @pytest.mark.skipif(os.environ.get("SORTER_SLOW") != "1" or not Path(PROMPTGEN_DEFAULT_DIR).is_dir(),
                     reason="set SORTER_SLOW=1 with the PromptGen model on disk")
 def test_promptgen_real_smoke():

@@ -181,6 +181,42 @@ def test_reopen_and_write_keeps_the_written_captions(root, setup, monkeypatch):
     assert all("Replace" in q for q in asked)
 
 
+def test_changing_the_wd_threshold_retags_instead_of_using_old_tags(root, setup):
+    from dataclasses import replace
+    from core.captioner import wd_cache_name
+
+    class FakeWD:
+        def __init__(self, threshold):
+            self.name, self.threshold = wd_cache_name(threshold), threshold
+
+        def tags(self, img):
+            return [("1girl", 0.9)] + ([("hat", 0.4)] if self.threshold < 0.4 else [])
+
+        def close(self):
+            pass
+
+    def factory(settings):
+        loads.append(settings.wd_threshold)
+        return FakeCaptioner(), FakeWD(settings.wd_threshold)
+
+    loads = []
+    setup.settings = replace(setup.settings, tagger="wd", wd_threshold=0.35)
+    win = open_window(root, setup, factory)
+    win.caption_all()
+    assert pump(root, lambda: not win.busy)
+    assert setup.items[0].tags == [("1girl", 0.9), ("hat", 0.4)]
+
+    setup.settings = replace(setup.settings, wd_threshold=0.5)
+    items2 = setup.fresh_items()
+    win2 = open_window(root, setup, factory, items=items2)
+    assert pump(root, lambda: not win2.busy)
+    assert items2[0].tags is None and items2[0].sentence == "a woman at the beach"
+    win2.caption_all()
+    assert pump(root, lambda: not win2.busy)
+    assert loads == [0.35, 0.5]
+    assert items2[0].tags == [("1girl", 0.9)]
+
+
 def test_stop_mid_run_keeps_finished_results_and_closes(root, setup):
     fake = FakeCaptioner(delay=0.2)
     win = open_window(root, setup, lambda s: (fake, None))

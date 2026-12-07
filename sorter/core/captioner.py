@@ -73,7 +73,12 @@ class PromptGen:
             self.model = AutoModelForCausalLM.from_pretrained(
                 model_dir, trust_remote_code=True, torch_dtype=self.dtype,
                 attn_implementation="sdpa").to(self.device).eval()
-        self.proc = AutoProcessor.from_pretrained(model_dir, trust_remote_code=True, use_fast=False)
+        try:
+            self.proc = AutoProcessor.from_pretrained(model_dir, trust_remote_code=True, use_fast=False)
+        except BaseException:
+            self.__dict__.pop("model", None)        # don't leave the weights on the GPU
+            _release_gpu()
+            raise
 
     def _run(self, task: str, img: Image.Image) -> str:
         img = img.convert("RGB")
@@ -117,6 +122,7 @@ class WDTagger:
 
         model_dir = Path(model_dir)
         self.threshold = threshold
+        self.name = wd_cache_name(threshold)    # tags differ per threshold, so does the cache key
         self.session = ort.InferenceSession(
             str(model_dir / "model.onnx"),
             providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
@@ -143,6 +149,11 @@ class WDTagger:
     def close(self) -> None:
         self.__dict__.pop("session", None)
         _release_gpu()
+
+
+def wd_cache_name(threshold: float) -> str:
+    """Index cache key for WD tags at this threshold, e.g. "wd-eva02-large-v3@0.35"."""
+    return f"{WDTagger.name}@{threshold:g}"
 
 
 def wd_present(model_dir: Path = WD_DIR) -> bool:
