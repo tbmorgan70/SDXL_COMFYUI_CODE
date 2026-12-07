@@ -19,14 +19,24 @@ All notable changes to the Sorter project will be documented in this file.
     re-opening a dataset costs nothing. Caption format: tags, sentence, or tags + sentence.
   - **Style rules** (`style_rules.txt`, copied into each dataset from `style_rules.default.txt`,
     **Edit style rules** opens it in Notepad) strip words like vintage / illustration / painting /
-    pin-up so the style binds to the trigger word. Then `scrub_rules.txt` is applied; a `(flag)` word
-    gives the image a red badge and **Write dataset refuses until it is edited or unticked**.
+    pin-up so the style binds to the trigger word. Openings such as "A vintage pin-up illustration from
+    the 1950s, featuring" and whole style sentences ("the overall style is reminiscent of the 1950s")
+    go, style nouns become "image", and a tag a style rule touches is dropped whole. Then
+    `scrub_rules.txt` is applied; a `(flag)` word gives the image a red badge and **Write dataset
+    refuses until it is edited or unticked**.
   - **Trigger word** goes first. Edit any final caption by hand; the edit wins and is kept in the manifest.
   - **Write dataset** copies ticked images (no re-encode unless cropped), never touches the sources, and
-    on a re-write replaces only the files its own manifest lists. Re-opening a dataset name restores
-    ticks, crops and edits.
+    on a re-write replaces only the files its own manifest lists. It **refuses, writing nothing, when
+    your own numbered files** (`0001.png`, `0002.txt`, ...) are in the dataset folder, and **asks first
+    when ticked images have no caption** (listing them and how many failed) instead of writing the
+    trigger word alone.
+  - **Re-opening a dataset keeps its captions**: ticks, crops, edits and the model output come back
+    (from the index cache, read without loading a model, and from `dataset.json`), so Write right
+    away rewrites the same captions. A `.txt` edited in another program still wins; a BOM or a
+    trailing newline from that editor doesn't count as an edit.
+  - The dataset folder is never read as a source, even when the output folder is inside a source folder.
   - Optional **WD tagger** (`wd-eva02-large-tagger-v3`, ONNX) for tags with scores; it replaces
-    PromptGen's tags.
+    PromptGen's tags. Tags are cached per threshold, so a new threshold re-tags.
 - `CropEditor` has a confirm mode that hands back the rectangle instead of saving a crop.
 - `ImageIndex` gained `captions` and `tags` tables (old databases are upgraded in place).
 
@@ -37,13 +47,13 @@ All notable changes to the Sorter project will be documented in this file.
 - **The WD tagger path is untested against the real model.** Nothing was downloaded during development,
   so the download, the ONNX session and the tag parsing have only run on fakes. The first use shows the
   download size and asks; treat that first run as the real test.
-- Checked on a 20-image sample of a real 160-image set (David Wright pin-ups): trigger first, no style
-  word left, watermark badge where the caption mentions one, source files unchanged. Known rough spots:
-  removing "illustration" from an opening like "A vintage pin-up illustration from the 1950s" leaves
-  "A from the 1950s", and "the background of the illustration is" leaves "the background of the is".
-  The caption box is editable; the style rules need more openings.
-- Known limitation: a ticked image that has no caption yet is written with only the trigger word in its
-  `.txt` (Write dataset does not check). Caption the kept images before writing.
+- Checked on a 20-image sample of a real 160-image set (David Wright pin-ups): trigger first, watermark
+  badge where the caption mentions one, source files unchanged. With the first style rules 18 of 20
+  captions kept broken phrases or style words ("A from the 1950s", "the background of the is"); with
+  the shipped rules 0 of 20. Writing, re-opening and writing again left all 20 `.txt` files identical.
+- **A dataset folder that already has a `style_rules.txt` keeps it** (it is only copied the first
+  time). Delete that file in the dataset folder to get the new default rules on the next open.
+- PromptGen loading no longer leaves the model on the GPU when its processor fails to load.
 - PromptGen can contradict itself ("black dress ... completely nude"); look at captions before writing.
 
 ## [3.9.0] - 2026-12-05 - People mode for Sort by Color

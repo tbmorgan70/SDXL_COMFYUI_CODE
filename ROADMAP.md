@@ -28,13 +28,10 @@
 - [ ] **Try the Dataset Builder on a real style set** (Sirens_pinups_david_wright, pulp_motels) and grow
   `style_rules.txt`
 - [ ] **First WD tagger use**: the download and ONNX path are untested (nothing was downloaded in development)
-- [ ] Style rules leave fragments: "A vintage pin-up illustration from the 1950s" becomes "A from the
-  1950s", "the background of the illustration is" becomes "the background of the is". Add opening rules
 - [ ] Dataset Builder slice 2 ([spec](docs/superpowers/specs/2026-12-06-dataset-builder-design.md)):
   **Add from library** (search `image_index.db` by folder, checkpoint, LoRA, prompt words, tags such as
   `tag:red_lips AND NOT tag:hat`), a background **Tag library** job to fill the tags table (WD for the whole
   library, PromptGen ~2 s/image), and linking a generated image to its reference image
-- [ ] Dataset Builder: Write dataset could warn about ticked images with no caption (they get only the trigger)
 
 - [ ] **Try People mode on a real batch** (Sort by Color → 🧍 People mode) and report which folders still
   look wrong
