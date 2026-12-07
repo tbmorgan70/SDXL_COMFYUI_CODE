@@ -28,6 +28,15 @@
 - [ ] **Try the Dataset Builder on a real style set** (Sirens_pinups_david_wright, pulp_motels) and grow
   `style_rules.txt`
 - [ ] **First WD tagger use**: the download and ONNX path are untested (nothing was downloaded in development)
+- [ ] Dataset Builder known gaps (small, from the 3.10 review):
+  - re-opening restores a saved crop even if the source image was replaced since (captions are pixel-checked, crops aren't);
+    a malformed crop in `dataset.json` raises instead of being ignored
+  - Write deletes the old numbered outputs before writing new ones, so a hard crash mid-write loses them
+  - Stop silently drops a queued re-caption after a crop
+  - style rules can leave "an" before a consonant (e.g. "An portrait") — no a/an fix-up yet
+  - crop hashing and the VRAM check (`import torch`) run on the Tk thread (brief UI pause)
+  - closing the WD download progress window doesn't cancel the download
+  - a thumbnail that fails to load shows "…"; the status line after a model load failure is vague
 - [ ] Dataset Builder slice 2 ([spec](docs/superpowers/specs/2026-12-06-dataset-builder-design.md)):
   **Add from library** (search `image_index.db` by folder, checkpoint, LoRA, prompt words, tags such as
   `tag:red_lips AND NOT tag:hat`), a background **Tag library** job to fill the tags table (WD for the whole
