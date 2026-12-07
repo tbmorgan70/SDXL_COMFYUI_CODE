@@ -273,6 +273,45 @@ def test_rewrite_asks_first_and_no_keeps_the_old_files(root, setup, monkeypatch)
     assert (setup.out / "0001.txt").read_text(encoding="utf-8") == "second take"
 
 
+def test_uncaptioned_ticked_images_ask_before_writing_trigger_only(root, setup, monkeypatch):
+    asked, answers = [], [False, True]
+    monkeypatch.setattr(dataset_window.messagebox, "askyesno",
+                        lambda title, msg, **k: asked.append((msg, k)) or answers.pop(0))
+    fake = FakeCaptioner(fail_at=2)
+    win = open_window(root, setup, lambda s: (fake, None))
+    for n in range(2, N_IMAGES - 1):
+        win.toggle(n)                                 # ticked: img0, img1
+    win.caption_all()
+    assert pump(root, lambda: not win.busy)
+    assert setup.items[1].error.startswith("caption failed")
+    win.toggle(2)                                     # ticked, never captioned
+    assert win.write() is None and not win.busy
+    msg, kwargs = asked[0]
+    assert "2 ticked images have no caption (1 failed)" in msg
+    assert "img1.png" in msg and "img2.png" in msg and "img0.png" not in msg
+    assert "Caption kept images" in msg and kwargs.get("default") == "no"
+    assert not (setup.out / "0001.txt").exists()
+
+    win.write()                                       # Yes: written with the trigger word only
+    assert pump(root, lambda: not win.busy and win.last_write is not None)
+    assert (setup.out / "0002.txt").read_text(encoding="utf-8") == "trig"
+
+
+def test_write_refuses_when_the_folder_holds_the_users_own_numbered_files(root, setup, monkeypatch):
+    warned = []
+    monkeypatch.setattr(dataset_window.messagebox, "showwarning",
+                        lambda title, msg, **k: warned.append(msg))
+    win = open_window(root, setup, lambda s: (FakeCaptioner(), None))
+    win.caption_all()
+    assert pump(root, lambda: not win.busy)
+    mine = setup.out / "0002.png"
+    mine.write_bytes(b"mine")
+    assert win.write() is None and not win.busy
+    assert warned and "0002.png" in warned[0]
+    assert mine.read_bytes() == b"mine"
+    assert not (setup.out / "0001.txt").exists() and not (setup.out / "dataset.json").exists()
+
+
 def test_apply_crop_recaptions_and_marks_stale_edit(root, setup):
     fake = FakeCaptioner()
     win = open_window(root, setup, lambda s: (fake, None))

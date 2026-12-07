@@ -33,7 +33,7 @@ from crop_editor import CropEditor
 from sorters.crop_tool import DEFAULT_CROP_PRESET, CropRect
 from sorters.dataset_builder import (MANIFEST_NAME, Composed, DatasetItem, DatasetSettings,
                                      WriteResult, badges, compose_caption, ensure_style_rules,
-                                     prepare_image, write_dataset)
+                                     output_conflicts, prepare_image, write_dataset)
 
 SORTER_DIR = Path(__file__).resolve().parent
 SENTENCE_TASK = "<MORE_DETAILED_CAPTION>"
@@ -315,6 +315,26 @@ class DatasetWindow(ctk.CTkToplevel):
             return None
         if not any(it.ticked for it in self.items):
             self._status("Nothing ticked to write")
+            return None
+        bare = [it for it in self.items if it.ticked and it.tags is None
+                and it.sentence is None and it.edited is None]
+        if bare:
+            failed = sum(1 for it in bare if (it.error or "").startswith("caption failed"))
+            if not messagebox.askyesno(
+                    "Write dataset",
+                    f"{len(bare)} ticked images have no caption ({failed} failed). Write them with "
+                    f"only the trigger word?\n\n{_listing([Path(it.source).name for it in bare])}\n\n"
+                    "Choose No, then run Caption kept images (or untick them).",
+                    default=messagebox.NO, parent=self):
+                return None
+        conflicts = output_conflicts(self.items, self.settings)
+        if conflicts:
+            self._status("Your own files are in the way — nothing written")
+            messagebox.showwarning(
+                "Write dataset",
+                f"The dataset folder already has numbered files this dataset didn't write. "
+                f"Move or rename them, then write again (nothing was written):\n\n"
+                f"{_listing([p.name for p in conflicts])}", parent=self)
             return None
         if (self.dataset_dir / MANIFEST_NAME).is_file() and not messagebox.askyesno(
                 "Write dataset", "Replace the files this dataset wrote before? "

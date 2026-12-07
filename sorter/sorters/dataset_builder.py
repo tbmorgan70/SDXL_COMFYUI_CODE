@@ -231,6 +231,15 @@ class FlaggedCaptions(Exception):
         self.items = items
 
 
+class OutputConflict(Exception):
+    """Numbered files in the dataset folder that this dataset didn't write (the user's own)."""
+
+    def __init__(self, paths: List[Path]):
+        names = ", ".join(p.name for p in paths[:10]) + (" …" if len(paths) > 10 else "")
+        super().__init__(f"{len(paths)} file(s) in the dataset folder would be overwritten: {names}")
+        self.paths = paths
+
+
 @dataclass
 class WriteResult:
     written: int
@@ -250,24 +259,46 @@ def _num(v: float):
     return int(v) if float(v).is_integer() else v
 
 
+def _manifest_files(manifest: Optional[dict]) -> List[str]:
+    """Names of the image and .txt files a saved manifest says this dataset wrote."""
+    names = []
+    for entry in (manifest or {}).get("items", []):
+        name = entry.get("output")
+        if name:
+            names += [Path(name).name, Path(name).stem + ".txt"]
+    return names
+
+
+def output_conflicts(items: List[DatasetItem], settings: DatasetSettings) -> List[Path]:
+    """Files a write would overwrite that this dataset didn't write: any NNNN.* that the
+    ticked items will be numbered into and the saved manifest doesn't list."""
+    out = Path(settings.output_root) / settings.name
+    if not out.is_dir():
+        return []
+    stems = {f"{n:04d}" for n in range(1, sum(1 for i in items if i.ticked) + 1)}
+    ours = {n.lower() for n in _manifest_files(load_manifest(out))}
+    return sorted(p for p in out.iterdir()
+                  if p.is_file() and p.stem in stems and p.name.lower() not in ours)
+
+
 def write_dataset(items: List[DatasetItem], settings: DatasetSettings,
                   captions: Dict[str, Composed],
                   progress: Optional[Callable[[int, int, str], None]] = None) -> WriteResult:
     """Write ticked items as numbered image + .txt pairs plus dataset.json.
-    Raises FlaggedCaptions (before touching disk) while a ticked caption is flagged."""
+    Raises FlaggedCaptions while a ticked caption is flagged, and OutputConflict while a
+    numbered file this dataset didn't write is in the way — both before touching disk."""
     flagged = [i for i in items if i.ticked and captions.get(i.source) is not None
                and captions[i.source].flags]
     if flagged:
         raise FlaggedCaptions(flagged)
+    conflicts = output_conflicts(items, settings)
+    if conflicts:
+        raise OutputConflict(conflicts)
 
     out = Path(settings.output_root) / settings.name
     out.mkdir(parents=True, exist_ok=True)
-    old = load_manifest(out)
-    for entry in (old or {}).get("items", []):
-        name = entry.get("output")
-        if name:
-            for victim in (out / Path(name).name, out / (Path(name).stem + ".txt")):
-                victim.unlink(missing_ok=True)
+    for name in _manifest_files(load_manifest(out)):
+        (out / name).unlink(missing_ok=True)
 
     ticked = [i for i in items if i.ticked]
     outputs: Dict[str, str] = {}

@@ -14,7 +14,7 @@ from core.image_index import ImageIndex, ImageRow  # noqa: E402
 from sorters.crop_tool import CropRect  # noqa: E402
 from sorters.duplicate_finder import DupSet, find_sets  # noqa: E402
 from sorters.dataset_builder import (  # noqa: E402
-    Composed, DatasetItem, DatasetSettings, FlaggedCaptions, apply_manifest, load_manifest, write_dataset, badges, build_items, compose_caption, ensure_style_rules, mentions_text_marks, prepare_image, safe_dataset_name,
+    Composed, DatasetItem, DatasetSettings, FlaggedCaptions, OutputConflict, output_conflicts, apply_manifest, load_manifest, write_dataset, badges, build_items, compose_caption, ensure_style_rules, mentions_text_marks, prepare_image, safe_dataset_name,
 )
 
 STYLE_RULES = "vintage => (remove)\nillustration => (remove)\nrealistic => (remove)\n" \
@@ -321,6 +321,34 @@ def test_rewrite_replaces_only_manifest_files(tmp_path):
     assert (out / "notes.txt").read_text(encoding="utf-8") == "mine"
     assert not (out / "0002.jpg").exists() and not (out / "0002.txt").exists()
     assert (out / "0001.png").exists()
+
+
+def test_write_refuses_to_overwrite_files_it_did_not_write(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    out = Path(settings.output_root) / settings.name
+    out.mkdir(parents=True)
+    mine = out / "0001.png"
+    mine.write_bytes(b"my own picture")
+    assert output_conflicts(items, settings) == [mine]
+    with pytest.raises(OutputConflict) as e:
+        write_dataset(items, settings, captions)
+    assert e.value.paths == [mine] and "0001.png" in str(e.value)
+    assert mine.read_bytes() == b"my own picture"
+    assert sorted(p.name for p in out.iterdir()) == ["0001.png"]
+
+
+def test_rewrite_refuses_a_new_number_that_holds_the_users_file(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    items[1].ticked = False
+    write_dataset(items, settings, captions)            # wrote 0001 only
+    out = Path(settings.output_root) / settings.name
+    (out / "0002.txt").write_text("my notes", encoding="utf-8")
+    items[1].ticked = True
+    assert output_conflicts(items, settings) == [out / "0002.txt"]
+    with pytest.raises(OutputConflict):
+        write_dataset(items, settings, captions)
+    assert (out / "0001.png").exists() and (out / "0001.txt").exists()   # nothing removed either
+    assert (out / "0002.txt").read_text(encoding="utf-8") == "my notes"
 
 
 def test_write_skips_vanished_source(tmp_path):
