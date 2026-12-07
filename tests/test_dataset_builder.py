@@ -307,6 +307,32 @@ def test_reopen_picks_up_external_txt_edits(tmp_path):
     assert fresh[1].edited is None
 
 
+def test_reopen_restores_model_output_for_the_same_pixels(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    items[0].tags, items[0].sentence = [("1girl", None), ("hat", 0.5)], "a woman"
+    items[0].crop, items[0].crop_pixel = CropRect(0, 0, 32, 32), "cp"
+    items[1].tags, items[1].sentence = [("cat", None)], "a cat"
+    write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    fresh = [DatasetItem(i.source, i.pixel, i.width, i.height, False) for i in items]
+    fresh[1].pixel = "changed since"                  # the file was replaced: its old captions don't apply
+    apply_manifest(fresh, load_manifest(out), out)
+    assert fresh[0].tags == [("1girl", None), ("hat", 0.5)] and fresh[0].sentence == "a woman"
+    assert fresh[0].crop_pixel == "cp"
+    assert fresh[1].tags is None and fresh[1].sentence is None
+    assert fresh[0].edited is None
+
+
+def test_reopen_ignores_bom_and_trailing_newline_from_other_editors(tmp_path):
+    items, settings, captions = _make(tmp_path)
+    write_dataset(items, settings, captions)
+    out = Path(settings.output_root) / settings.name
+    (out / "0001.txt").write_bytes(b"\xef\xbb\xbf" + captions[items[0].source].text.encode("utf-8") + b"\r\n")
+    fresh = [DatasetItem(i.source, i.pixel, i.width, i.height, False) for i in items]
+    apply_manifest(fresh, load_manifest(out), out)
+    assert fresh[0].edited is None
+
+
 def test_load_manifest_missing_or_corrupt(tmp_path):
     assert load_manifest(tmp_path) is None
     (tmp_path / "dataset.json").write_text("{nope", encoding="utf-8")

@@ -317,7 +317,8 @@ def _orientation(path: str) -> Optional[int]:
 
 
 def apply_manifest(items: List[DatasetItem], manifest: dict, dataset_dir: Path) -> None:
-    """Restore per-image choices from a saved manifest; a .txt changed outside the app wins."""
+    """Restore per-image choices from a saved manifest; a .txt changed outside the app wins.
+    The saved model output comes back too while the source still has the same pixels."""
     by_source = {e.get("source"): e for e in manifest.get("items", [])}
     for item in items:
         entry = by_source.get(item.source)
@@ -329,12 +330,19 @@ def apply_manifest(items: List[DatasetItem], manifest: dict, dataset_dir: Path) 
         item.crop_preset = entry.get("crop_preset")
         item.crop_pixel = entry.get("crop_pixel")
         item.edited = entry.get("edited")
+        if item.pixel and entry.get("pixel") == item.pixel:
+            tags = entry.get("tags")
+            if tags is not None:
+                item.tags = [(t, c) for t, c in tags]
+            if entry.get("sentence") is not None:
+                item.sentence = entry["sentence"]
         output = entry.get("output")
         if output:
             txt = Path(dataset_dir) / (Path(output).stem + ".txt")
             try:
-                text = txt.read_bytes().decode("utf-8")
+                text = txt.read_bytes().decode("utf-8-sig")
             except (OSError, UnicodeDecodeError):
                 continue
-            if text != entry.get("final"):
+            final = entry.get("final")
+            if final is None or text.rstrip("\r\n") != final.rstrip("\r\n"):
                 item.edited = text

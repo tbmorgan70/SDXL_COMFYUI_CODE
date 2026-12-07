@@ -17,7 +17,8 @@ from core.captioner import PromptGen  # noqa: E402
 from core.image_index import ImageIndex  # noqa: E402
 from dataset_window import SENTENCE_TASK, DatasetWindow  # noqa: E402
 from sorters.crop_tool import DEFAULT_CROP_PRESET, CropRect  # noqa: E402
-from sorters.dataset_builder import DatasetSettings, build_items  # noqa: E402
+from sorters.dataset_builder import (DatasetSettings, apply_manifest, build_items,  # noqa: E402
+                                     load_manifest)
 
 N_IMAGES = 5            # the last one starts unticked
 
@@ -138,6 +139,46 @@ def test_caption_all_fills_items_uses_cache_and_closes(root, setup):
     assert (fake.calls, fake.tag_calls) == (calls, tag_calls)
     assert all(i.sentence == "a woman at the beach" for i in items2 if i.ticked)
     assert win2.composed(items2[0]).text == "trig, 1girl, hat, a woman at the beach"
+
+
+def test_reopen_fills_items_from_the_index_cache_without_a_model(root, setup):
+    win = open_window(root, setup, lambda s: (FakeCaptioner(), None))
+    win.caption_all()
+    assert pump(root, lambda: not win.busy)
+    loads = []
+    items2 = setup.fresh_items()
+    win2 = open_window(root, setup, lambda s: loads.append(s) or (FakeCaptioner(), None), items=items2)
+    assert pump(root, lambda: not win2.busy)
+    assert loads == []
+    assert all(i.sentence == "a woman at the beach" and i.tags == [("1girl", None), ("hat", None)]
+               for i in items2 if i.ticked)
+    assert items2[-1].sentence is None                # never captioned: nothing cached
+
+
+def test_reopen_and_write_keeps_the_written_captions(root, setup, monkeypatch):
+    asked = []
+    monkeypatch.setattr(dataset_window.messagebox, "askyesno",
+                        lambda title, msg, **k: asked.append(msg) or "Replace" in msg)
+    win = open_window(root, setup, lambda s: (FakeCaptioner(), None))
+    win.caption_all()
+    assert pump(root, lambda: not win.busy)
+    win.write()
+    assert pump(root, lambda: not win.busy)
+    first = (setup.out / "0001.txt").read_text(encoding="utf-8")
+    assert first == "trig, 1girl, hat, a woman at the beach"
+    win.destroy()
+
+    # Re-open as the main window does: fresh items + the saved manifest, then Write right away
+    loads = []
+    items2 = setup.fresh_items()
+    apply_manifest(items2, load_manifest(setup.out), setup.out)
+    win2 = open_window(root, setup, lambda s: loads.append(s) or (FakeCaptioner(), None), items=items2)
+    assert pump(root, lambda: not win2.busy)
+    win2.write()
+    assert pump(root, lambda: not win2.busy and win2.last_write is not None)
+    assert (setup.out / "0001.txt").read_text(encoding="utf-8") == first
+    assert loads == []
+    assert all("Replace" in q for q in asked)
 
 
 def test_stop_mid_run_keeps_finished_results_and_closes(root, setup):

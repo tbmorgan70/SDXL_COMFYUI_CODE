@@ -105,7 +105,7 @@ class DatasetWindow(ctk.CTkToplevel):
         self.page = 0
         self.selected: Optional[int] = None
         self.last_write: Optional[WriteResult] = None
-        self._captioning = self._writing = False
+        self._captioning = self._writing = self._loading = False
         self._stop = threading.Event()
         self._pending: set = set()          # indices to caption once the current job ends
         self._run_total = self._run_done = self._run_failed = 0
@@ -141,6 +141,7 @@ class DatasetWindow(ctk.CTkToplevel):
         self._render_page()
         if items:
             self.select(0)
+        self._load_cached()
 
     # ------------------------------------------------------------------ layout
 
@@ -229,7 +230,7 @@ class DatasetWindow(ctk.CTkToplevel):
 
     @property
     def busy(self) -> bool:
-        return self._captioning or self._writing
+        return self._captioning or self._writing or self._loading
 
     def composed(self, item: DatasetItem) -> Composed:
         return compose_caption([t for t, _ in item.tags or []], item.sentence or "",
@@ -294,6 +295,8 @@ class DatasetWindow(ctk.CTkToplevel):
         self._caption(todo)
 
     def stop(self) -> None:
+        if self._loading:
+            self._stop.set()                # closing while saved captions are still being read
         if self._captioning:
             self._stop.set()
             self._pending.clear()
@@ -405,6 +408,32 @@ class DatasetWindow(ctk.CTkToplevel):
 
     # ------------------------------------------------------------------ captioning
 
+    def _load_cached(self) -> None:
+        """Fill items from the index cache (no model) on a worker, so a re-opened dataset shows
+        and writes its captions without running Caption kept images again."""
+        jobs = [(i, it.cache_pixel) for i, it in enumerate(self.items)
+                if it.pixel and (it.tags is None or it.sentence is None)]
+        if not jobs:
+            return
+        self._loading = True
+        self._set_buttons()
+        self._status("Reading saved captions…")
+        threading.Thread(target=self._cache_worker, args=(jobs, self._stop, model_names(self.settings)),
+                         daemon=True).start()
+
+    def _cache_worker(self, jobs, stop: threading.Event, names: Tuple[str, str]) -> None:
+        sentence_name, tag_name = names
+        try:
+            for i, pixel in jobs:
+                if stop.is_set():
+                    break
+                tags = self.index.get_tags(pixel, tag_name)
+                sentence = self.index.get_caption(pixel, sentence_name, SENTENCE_TASK)
+                if tags is not None or sentence is not None:
+                    self._events.put(("cached", i, pixel, tags, sentence))
+        finally:
+            self._events.put(("cache_done",))
+
     def _caption(self, indices: List[int]) -> None:
         if self.busy:
             self._pending.update(indices)
@@ -468,7 +497,20 @@ class DatasetWindow(ctk.CTkToplevel):
 
     def _handle_event(self, ev) -> None:
         kind = ev[0]
-        if kind in ("item", "error"):
+        if kind == "cached":
+            i, pixel, tags, sentence = ev[1:]
+            item = self.items[i]
+            if item.cache_pixel == pixel:
+                if item.tags is None and tags is not None:
+                    item.tags = tags
+                if item.sentence is None and sentence is not None:
+                    item.sentence = sentence
+                self._update_item(i)
+        elif kind == "cache_done":
+            self._loading = False
+            self._status("")
+            self._after_job()
+        elif kind in ("item", "error"):
             i, pixel = ev[1], ev[2]
             self._run_done += 1
             self.progress.set(self._run_done / max(1, self._run_total))
