@@ -56,7 +56,10 @@ def compose_caption(tags: List[str], sentence: str, fmt: str, trigger: str,
     clean_tags: List[str] = []
     seen = set()
     for tag in tags:
-        result = scrub.scrub(style.scrub(tag).text)
+        styled = style.scrub(tag)
+        if styled.changes:          # a style tag ("retro artstyle", "illustration"): leave it out
+            continue
+        result = scrub.scrub(styled.text)
         _add_flags(flags, result)
         text = result.text.strip()
         if text and text.lower() not in seen:

@@ -2,26 +2,35 @@
 # A style LoRA should learn the style from the pictures, so the captions leave it out.
 # One rule per line:   phrase => (remove)     phrase => replacement
 # Matching ignores case and only hits whole words. Same format as scrub_rules.txt.
-# Lines starting with re: are regular expressions and run first.
+# Lines starting with re: are regular expressions and run first, in file order.
+# A tag that any rule here changes is left out of the caption completely.
 # This file is copied into each dataset as style_rules.txt; edit that copy.
 
-re:^an? (vintage )?(illustration|painting|drawing) (of|from) [^,]*?\babout\b(?!\s+to\b) => (remove)
-# Openings like "A vintage pin-up illustration of", "An oil painting of", "A retro poster showing":
-# without this the plain rules below would leave "A of ..." behind.
-re:^an? ((vintage|retro|realistic|artistic|pin-?up|oil|watercolou?r|comic( book)?|traditional( media)?)(-style)?[ ,]+)*(illustration|painting|drawing|poster|artwork|depiction) (of|showing|depicting)\s+ => (remove)
+# Openings like "A vintage pin-up illustration from the 1950s, featuring ", "A photo-realistic
+# depiction of ", "A portrait of ": without this the plain rules below would leave "A from ..." behind.
+re:^an? (?:[\w-]+[ ,]+){0,4}?(?:illustration|painting|drawing|poster|artwork|depiction|rendering|portrait)\b[^.]*?\b(?:about|featuring|of|showing|depicting)\s+(?!to\b) => (remove)
+# A second style noun right after the opening: "a stylized illustration of a woman"
+re:\ban? stylized (?:illustration|painting|drawing|depiction|portrait|image) of\s+ => (remove)
+# "painted in a realistic style with vibrant colors" (keeps "her lips are painted red")
+re:,?\s*\b(?:painted|rendered|drawn|done) in an? [^.,]*?\bstyle\b(?: with [^.,]*)? => (remove)
+# Whole sentences about the style: "the overall style is reminiscent of the 1950s, ..."
+# ("styled" and "stylish" are not touched)
+re:(?:^|(?<=\. ))[^.]*?\b(?:art style|style|reminiscent of)\b[^.]*(?:\.|$) => (remove)
+re:\bphoto-?realistic\b => (remove)
 
 vintage => (remove)
 retro => (remove)
-illustration => (remove)
-painting => (remove)
-painted => (remove)
+illustration => image
+artwork => image
+painting => image
+oil painting => image
 pin-up => (remove)
 pinup => (remove)
 realistic => (remove)
 traditional media => (remove)
 art style => (remove)
+pop art => (remove)
 artistic => (remove)
 watercolor => (remove)
-oil painting => (remove)
 comic => (remove)
 poster => (remove)

@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -74,12 +75,63 @@ def test_ensure_style_rules_copies_default_once(tmp_path):
      "a woman reclining on a bed."),
     ("A vintage illustration of a woman about to dive into a pool.",
      "a woman about to dive into a pool."),
+    # real PromptGen openings (Sirens pin-up set)
+    ("A vintage pin-up illustration from the 1950s, featuring a voluptuous woman in a black dress.",
+     "a voluptuous woman in a black dress."),
+    ("A vintage pin-up style illustration from the side, featuring a woman in a provocative pose.",
+     "a woman in a provocative pose."),
+    ("A photo-realistic depiction of a woman reclining on a bed, wearing a black lace dress.",
+     "a woman reclining on a bed, wearing a black lace dress."),
+    ("A vintage pin-up illustration from a portrait camera angle, featuring a seductive woman "
+     "sitting on a bed. the overall style is reminiscent of the 1950s, with bold lines.",
+     "a seductive woman sitting on a bed."),
+    ("A portrait of a woman in a relaxed pose, painted in a realistic style with vibrant colors. "
+     "her lips are painted a deep red. the background of the painting is a mix of warm tones.",
+     "a woman in a relaxed pose. her lips are painted a deep red. "
+     "the background of the image is a mix of warm tones."),
+    ("A portrait of a woman in a red dress. the image has a vintage, pop art style, with bold lines.",
+     "a woman in a red dress."),
+    ("A vintage pin-up illustration from a side camera angle about a stylized illustration of a woman "
+     "in a provocative pose.", "a woman in a provocative pose."),
+    ("A vintage illustration from the side, depicting a woman reclining on a bed. the overall style "
+     "of the illustration is reminiscent of the 1950s, with a focus on the woman's pose.",
+     "a woman reclining on a bed."),
+    ("her lips are painted with red lipstick.", "her lips are painted with red lipstick."),
+    ("she has blonde hair styled in loose curls and a stylish hat.",
+     "she has blonde hair styled in loose curls and a stylish hat."),
 ])
 def test_default_style_rules_strip_style_openings(sentence, expected):
     style_rules = PromptScrubber.from_file(SORTER / "style_rules.default.txt")
     assert style_rules.errors == []
     empty = PromptScrubber(*parse_rules(""))
     assert compose_caption([], sentence, "sentence", "", style_rules, empty).text == expected
+
+
+REAL_SENTENCES = Path(__file__).parent / "data" / "promptgen_pinup_sentences.json"
+FRAGMENTS = re.compile(r"\bA from\b|\bof the is\b|\bare with\b|\bphoto- |\bstylized of\b|\bin an? style\b|"
+                       r"\ban? (?:of|from|style)\b|,\s*pop,", re.IGNORECASE)
+STYLE_WORDS = re.compile(r"\b(?:vintage|illustration|painting|pin-?up|retro|realistic|art style|"
+                         r"reminiscent)\b", re.IGNORECASE)
+
+
+def test_default_style_rules_leave_no_fragments_in_real_captions():
+    style_rules = PromptScrubber.from_file(SORTER / "style_rules.default.txt")
+    empty = PromptScrubber(*parse_rules(""))
+    sentences = json.loads(REAL_SENTENCES.read_text(encoding="utf-8"))
+    assert len(sentences) == 20
+    for n, sentence in enumerate(sentences, 1):
+        text = compose_caption([], sentence, "sentence", "", style_rules, empty).text
+        assert not FRAGMENTS.search(text), (n, FRAGMENTS.search(text).group(0), text)
+        assert not STYLE_WORDS.search(text), (n, STYLE_WORDS.search(text).group(0), text)
+        assert text[:1].islower() and len(text) > 100, (n, text)
+
+
+def test_tags_changed_by_style_rules_are_dropped():
+    style_rules = PromptScrubber.from_file(SORTER / "style_rules.default.txt")
+    empty = PromptScrubber(*parse_rules(""))
+    out = compose_caption(["retro artstyle", "1girl", "illustration", "pop art", "hat"], "", "tags",
+                          "", style_rules, empty)
+    assert out.text == "1girl, hat"
 
 
 def test_prepare_image_cmyk_16bit_and_exif(tmp_path):
