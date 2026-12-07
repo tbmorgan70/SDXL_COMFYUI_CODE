@@ -152,7 +152,7 @@ def wd_present(model_dir: Path = WD_DIR) -> bool:
 def wd_download_size() -> int:
     """Bytes to download for the WD tagger files."""
     from huggingface_hub import HfApi
-    info = HfApi().model_info(WD_REPO, files_metadata=True)
+    info = HfApi().model_info(WD_REPO, files_metadata=True, timeout=10)
     return sum(s.size or 0 for s in info.siblings if s.rfilename in WD_FILES)
 
 

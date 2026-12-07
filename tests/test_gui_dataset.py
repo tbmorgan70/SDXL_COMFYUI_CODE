@@ -213,9 +213,15 @@ def test_declining_wd_download_opens_with_promptgen_for_this_run_only(tmp_path):
     folder = make_pics(tmp_path)
     run_app(_build_script(tmp_path, folder, extra_setup="""
 gui.wd_present = lambda: False
+import threading
+size_threads = []
+def fake_size():
+    size_threads.append(threading.current_thread() is not threading.main_thread()); return 1_500_000_000
+gui.wd_download_size = fake_size
 answers.append(False)                      # "Download the WD tagger?" -> No
 app.dataset_tagger_var.set("WD tagger (better tags)")
 """, extra_asserts="""
+assert size_threads == [True], size_threads      # the network lookup is off the Tk thread
 assert "1.5 GB" in asked[0][1] and "Download the WD tagger" in asked[0][1], asked
 win = opened()[0]
 assert win.settings.tagger == "promptgen"

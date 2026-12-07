@@ -2075,15 +2075,34 @@ class SorterGUI(ctk.CTk):
         folders = list(self.dataset_folders)
 
         if settings.tagger == "wd" and not wd_present():
+            self._dataset_ask_wd(settings, folders)
+            return
+        self._dataset_check_gpu(settings, folders)
+
+    def _dataset_ask_wd(self, settings, folders) -> None:
+        """Look the download size up on a worker (it's a network call), then ask."""
+        progress_window = ProgressWindow(self, "Checking the WD tagger")
+        progress_window.enqueue(("operation", "Checking download size…"))
+
+        def run():
             try:
                 size = f" ({wd_download_size() / 1e9:.1f} GB)"
             except Exception:
                 size = ""
-            if messagebox.askyesno(title, f"Download the WD tagger{size} from Hugging Face?"):
-                self._dataset_download_wd(settings, folders)
-                return
-            settings = replace(settings, tagger="promptgen")    # this run only; the saved choice stays
-        self._dataset_check_gpu(settings, folders)
+            self.after(0, self._dataset_wd_question, progress_window, settings, folders, size)
+
+        Thread(target=run, daemon=True).start()
+
+    def _dataset_wd_question(self, progress_window, settings, folders, size) -> None:
+        try:
+            progress_window.destroy()
+        except Exception:
+            pass
+        if messagebox.askyesno("Dataset Builder", f"Download the WD tagger{size} from Hugging Face?"):
+            self._dataset_download_wd(settings, folders)
+            return
+        # No: PromptGen tags for this run only; the saved choice stays
+        self._dataset_check_gpu(replace(settings, tagger="promptgen"), folders)
 
     def _dataset_download_wd(self, settings, folders) -> None:
         progress_window = ProgressWindow(self, "Downloading the WD tagger")
