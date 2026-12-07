@@ -394,6 +394,16 @@ def test_crop_mode_enter_confirms_and_esc_cancels(root, setup, monkeypatch):
     assert item.sentence == fake.text
 
 
+def test_thumbnail_click_selects_and_takes_keyboard_focus(root, setup, monkeypatch):
+    win = open_window(root, setup, lambda s: (FakeCaptioner(), None))
+    focused = []
+    monkeypatch.setattr(win, "focus_set", lambda: focused.append(True))
+    win._cells[2]["thumb"]._label.event_generate("<Button-1>")
+    assert win.selected == 2 and focused == [True]
+    win.select(3)                                     # selecting by key doesn't steal focus
+    assert focused == [True]
+
+
 def test_keys_move_toggle_and_style_rules_reload(root, setup):
     win = open_window(root, setup, lambda s: (FakeCaptioner(), None))
     win.select(0)

@@ -656,7 +656,7 @@ class DatasetWindow(ctk.CTkToplevel):
         cell.grid(row=n // COLUMNS, column=n % COLUMNS, padx=4, pady=4, sticky="n")
         thumb = ctk.CTkLabel(cell, text="…", width=THUMB_SIZE, height=THUMB_SIZE)
         thumb.pack(padx=4, pady=(4, 0))
-        thumb.bind("<Button-1>", lambda e, i=i: self.select(i))
+        thumb.bind("<Button-1>", lambda e, i=i: self._on_thumb_click(i))
         strip = ctk.CTkFrame(cell, fg_color="transparent", height=18)
         strip.pack(fill="x", padx=4)
         row = ctk.CTkFrame(cell, fg_color="transparent")
@@ -669,6 +669,10 @@ class DatasetWindow(ctk.CTkToplevel):
         self._cells[i] = {"frame": cell, "thumb": thumb, "strip": strip, "var": var, "mp": mp,
                           "key": None}
         self._fill_cell(i)
+
+    def _on_thumb_click(self, i: int) -> None:
+        self.select(i)
+        self.focus_set()        # out of the caption box, so ←/→/Space/C work again
 
     def _fill_cell(self, i: int) -> None:
         cell, item = self._cells[i], self.items[i]
