@@ -3,6 +3,7 @@
 UI-free. Later steps add items, badges, manifest and writing to this module.
 """
 import json
+import os
 import re
 import shutil
 from dataclasses import asdict, dataclass
@@ -151,6 +152,13 @@ class DatasetItem:
         if self.crop is not None:
             return self.crop.w * self.crop.h / 1_000_000
         return self.width * self.height / 1_000_000
+
+
+def is_inside(path: str, folder: Path) -> bool:
+    """True if `path` is `folder` or anywhere below it (Windows case rules)."""
+    base = os.path.normcase(os.path.abspath(folder))
+    target = os.path.normcase(os.path.abspath(path))
+    return target == base or target.startswith(base.rstrip("\\/") + os.sep)
 
 
 def _natural(text: str):

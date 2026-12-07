@@ -161,7 +161,9 @@ app.destroy(); print("OK")
 """, tmp_path)
 
 
-def _build_script(tmp_path, folder, extra_setup="", extra_asserts="", until="opened() or shown"):
+def _build_script(tmp_path, folder, extra_setup="", extra_asserts="", until="opened() or shown",
+                  out=None):
+    out = out or tmp_path / "out"
     return PUMP + f"""
 made = []
 def fake_factory(settings):
@@ -169,8 +171,8 @@ def fake_factory(settings):
 app = gui.SorterGUI(); app.withdraw()
 app._dataset_factory = fake_factory
 app.dataset_folders.append(r"{folder}")
-app.dataset_root_entry.insert(0, r"{tmp_path / 'out'}")
-(Path(r"{tmp_path}") / 'out').mkdir(exist_ok=True)
+app.dataset_root_entry.insert(0, r"{out}")
+Path(r"{out}").mkdir(exist_ok=True)
 app.dataset_name_entry.insert(0, "mychar")
 app.dataset_promptgen_entry.delete(0, "end"); app.dataset_promptgen_entry.insert(0, r"{tmp_path}")
 {extra_setup}
@@ -205,6 +207,25 @@ def test_build_restores_saved_manifest(tmp_path):
 win = opened()[0]
 by_name = {Path(i.source).name: i for i in win.items}
 assert by_name["a.png"].ticked is False and by_name["b.png"].ticked is True
+win.destroy()
+"""), tmp_path)
+
+
+def test_dataset_folder_inside_the_source_folder_is_not_a_source(tmp_path):
+    import shutil
+    folder = make_pics(tmp_path)
+    out = folder / "out"
+    ds = out / "mychar"
+    ds.mkdir(parents=True)
+    shutil.copyfile(folder / "a.png", ds / "0001.png")     # an earlier write: exact copies
+    shutil.copyfile(folder / "b.png", ds / "0002.png")
+    (ds / "0003.png").write_bytes(b"not a picture")       # and an unreadable one
+    run_app(_build_script(tmp_path, folder, out=out, extra_asserts=f"""
+assert not shown, shown
+win = opened()[0]
+names = sorted(Path(i.source).name for i in win.items)
+assert names == ["a.png", "b.png"], [i.source for i in win.items]
+assert all(i.ticked and i.dup_of is None for i in win.items)
 win.destroy()
 """), tmp_path)
 

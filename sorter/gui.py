@@ -47,7 +47,7 @@ from sorters.duplicate_finder import (STRICTNESS, eta_text, find_sets, restore_a
 from duplicates_window import DuplicatesWindow
 from dataset_window import DatasetWindow, default_factory as dataset_default_factory
 from sorters.dataset_builder import (CAPTION_FORMATS, DatasetSettings, PROMPTGEN_DEFAULT_DIR,
-                                     MANIFEST_NAME, apply_manifest, build_items,
+                                     MANIFEST_NAME, apply_manifest, build_items, is_inside,
                                      load_manifest, safe_dataset_name)
 from core.captioner import (MIN_FREE_VRAM_GB, download_wd, free_vram_gb, wd_download_size,
                             wd_present)
@@ -2180,10 +2180,12 @@ class SorterGUI(ctk.CTk):
                     progress_window.enqueue(("complete", False))
                     return
                 progress_window.enqueue(("operation", "Grouping duplicates…"))
-                rows = index.rows(folders)
-                certain, probable = find_sets(rows, "Normal", index.not_duplicate_pairs())
-                items = build_items(rows, certain, probable, index.error_rows(folders))
                 dataset_dir = Path(settings.output_root) / settings.name
+                # the dataset's own copies (output folder inside a source folder) aren't sources
+                rows = [r for r in index.rows(folders) if not is_inside(r.path, dataset_dir)]
+                errors = [e for e in index.error_rows(folders) if not is_inside(e[0], dataset_dir)]
+                certain, probable = find_sets(rows, "Normal", index.not_duplicate_pairs())
+                items = build_items(rows, certain, probable, errors)
                 manifest = load_manifest(dataset_dir) if (dataset_dir / MANIFEST_NAME).is_file() else None
                 if manifest is not None:
                     try:
