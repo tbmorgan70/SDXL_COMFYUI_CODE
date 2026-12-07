@@ -1,7 +1,7 @@
-# Sorter 3.9.0 - People mode for Sort by Color
-VERSION = "3.9.0"
-BUILD_DATE = "2026-12-05"
-DESCRIPTION = "Advanced ComfyUI Image Organizer - People mode for Sort by Color (3.9.0)"
+# Sorter 3.10.0 - Dataset Builder
+VERSION = "3.10.0"
+BUILD_DATE = "2026-12-06"
+DESCRIPTION = "Advanced ComfyUI Image Organizer - Dataset Builder (3.10.0)"
 
 # Features included in this build:
 FEATURES = [
@@ -29,7 +29,8 @@ FEATURES = [
     "Manual Crop (fixed frame, exact presets, metadata kept)",  # v3.6.0
     "Find Duplicates (Certain/Probable, highest-resolution keeper, restorable trash)",  # v3.7.0
     "Prompt Scrubber for Civitai Prep",           # v3.8.0
-    "Sort by Color: People mode (skin ignored)",  # NEW in v3.9.0!
+    "Sort by Color: People mode (skin ignored)",  # v3.9.0
+    "Dataset Builder (review grid, captions, trigger word, style rules)",  # NEW in v3.10.0!
     "View Session Logs",
     "Modern GUI Interface",
     "Command Line Interface",
@@ -40,6 +41,5 @@ FEATURES = [
     "Empty Folder Cleanup"          # Enhanced in v2.4.0
 ]
 
-NOTES = ("Prompt Scrubber: Civitai Prep rewrites words Civitai flags (rules in scrub_rules.txt, "
-         "Edit rules opens Notepad), leaves words with no safe rewrite alone and lists those images "
-         "in scrub_report.txt.")
+NOTES = ("Dataset Builder: pick folders, review a grid, caption with Florence-2 PromptGen (or the WD tagger), "
+         "strip style words, add a trigger word, write numbered image + .txt pairs for LoRA training.")

@@ -1,16 +1,21 @@
 # 📌 Version Information
 
-**Last Updated:** December 5, 2026
+**Last Updated:** December 6, 2026
 
 ---
 
-## 🎯 Repository Version: 3.10.0
+## 🎯 Repository Version: 3.11.0
 
-**Release Date:** December 5, 2026  
+**Release Date:** December 6, 2026  
 **Status:** ✅ Released  
-**Codename:** "People Mode"
+**Codename:** "Dataset Builder"
 
-### What's New in 3.10:
+### What's New in 3.11:
+- ✅ **Sorter 3.10** — Dataset Builder: folders → review grid (near-duplicate, small and watermark warnings, Manual Crop) → PromptGen captions with style words stripped and a trigger word → numbered image + `.txt` training folder
+- ✅ Optional WD tagger (untested until its first download) and a per-dataset `style_rules.txt`
+- ✅ Design and plan: [docs/superpowers/specs/2026-12-06-dataset-builder-design.md](docs/superpowers/specs/2026-12-06-dataset-builder-design.md), [docs/superpowers/plans/2026-12-06-dataset-builder.md](docs/superpowers/plans/2026-12-06-dataset-builder.md)
+
+### What Was New in 3.10:
 - ✅ **Sorter 3.9** — People mode for Sort by Color: skin is ignored, so photos of people sort by clothes and room instead of Brown (Brown 429 → 175 of 898 test photos)
 
 ### What Was New in 3.9:

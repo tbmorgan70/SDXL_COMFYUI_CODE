@@ -2,6 +2,50 @@
 
 All notable changes to the Sorter project will be documented in this file.
 
+## [3.10.0] - 2026-12-06 - Dataset Builder
+
+### ✨ Added
+
+- **📚 Dataset Builder** mode: turn one or more folders into a LoRA training folder
+  (numbered images with a same-name `.txt` caption, plus `dataset.json`).
+  - **Review grid** of every image with a tick box, megapixels and warning badges: near-duplicate
+    (starts unticked), similar (stays ticked), small (under 0.85 MP after any crop), watermark/text
+    (the caption mentions a watermark, signature, text, logo, artist name or web address), flag
+    (a word from `scrub_rules.txt`), meta (a generated image). Arrow keys move, Space ticks, C crops.
+  - **Crop…** opens the Manual Crop editor and stores the rectangle; the image is cut at source
+    resolution (the preset only fixes the aspect ratio) and captioned again from the cropped pixels.
+  - **Captions** from Florence-2 PromptGen (the model already on disk for ComfyUI, no download) on a
+    worker thread, with Stop. Raw tags and sentence are cached in `image_index.db` by pixel hash, so
+    re-opening a dataset costs nothing. Caption format: tags, sentence, or tags + sentence.
+  - **Style rules** (`style_rules.txt`, copied into each dataset from `style_rules.default.txt`,
+    **Edit style rules** opens it in Notepad) strip words like vintage / illustration / painting /
+    pin-up so the style binds to the trigger word. Then `scrub_rules.txt` is applied; a `(flag)` word
+    gives the image a red badge and **Write dataset refuses until it is edited or unticked**.
+  - **Trigger word** goes first. Edit any final caption by hand; the edit wins and is kept in the manifest.
+  - **Write dataset** copies ticked images (no re-encode unless cropped), never touches the sources, and
+    on a re-write replaces only the files its own manifest lists. Re-opening a dataset name restores
+    ticks, crops and edits.
+  - Optional **WD tagger** (`wd-eva02-large-tagger-v3`, ONNX) for tags with scores; it replaces
+    PromptGen's tags.
+- `CropEditor` has a confirm mode that hands back the rectangle instead of saving a crop.
+- `ImageIndex` gained `captions` and `tags` tables (old databases are upgraded in place).
+
+### Notes
+
+- PromptGen needs `use_fast=False` for its processor: Sorter's tokenizers 0.19.1 cannot parse the fast
+  `tokenizer.json`. The `flash_attn` import is patched out and attention is `sdpa`, fp16.
+- **The WD tagger path is untested against the real model.** Nothing was downloaded during development,
+  so the download, the ONNX session and the tag parsing have only run on fakes. The first use shows the
+  download size and asks; treat that first run as the real test.
+- Checked on a 20-image sample of a real 160-image set (David Wright pin-ups): trigger first, no style
+  word left, watermark badge where the caption mentions one, source files unchanged. Known rough spots:
+  removing "illustration" from an opening like "A vintage pin-up illustration from the 1950s" leaves
+  "A from the 1950s", and "the background of the illustration is" leaves "the background of the is".
+  The caption box is editable; the style rules need more openings.
+- Known limitation: a ticked image that has no caption yet is written with only the trigger word in its
+  `.txt` (Write dataset does not check). Caption the kept images before writing.
+- PromptGen can contradict itself ("black dress ... completely nude"); look at captions before writing.
+
 ## [3.9.0] - 2026-12-05 - People mode for Sort by Color
 
 ### ✨ Added

@@ -1,6 +1,6 @@
 # 🗺️ Development Roadmap - Unified Repository
 
-## 🎯 Current Status (v3.10, Sorter 3.9.0 — December 2026)
+## 🎯 Current Status (v3.11, Sorter 3.10.0 — December 2026)
 - ✅ Repository consolidation complete
 - ✅ Clean folder structure implemented
 - ✅ Sorter 3.0 production ready (Extract Images, Manual Sort/Triage, HSV color engine)
@@ -17,11 +17,24 @@
 - ✅ Prompt Scrubber (3.8): Civitai Prep rewrites flagged prompt words from `scrub_rules.txt`, lists the rest
   in `scrub_report.txt`
 - ✅ People mode for Sort by Color (3.9): skin ignored, white rooms → White, close-ups in black → Black
+- ✅ Dataset Builder slice 1 (3.10): review grid, PromptGen/WD captions, style rules, trigger word, training
+  folder with manifest
 - ✅ HTML builders available
 - ✅ Legacy tools archived
 - 🗑️ CivitAI converter removed; standalone ImageExtractor deprecated
 
 ## ⏭️ Next Up
+
+- [ ] **Try the Dataset Builder on a real style set** (Sirens_pinups_david_wright, pulp_motels) and grow
+  `style_rules.txt`
+- [ ] **First WD tagger use**: the download and ONNX path are untested (nothing was downloaded in development)
+- [ ] Style rules leave fragments: "A vintage pin-up illustration from the 1950s" becomes "A from the
+  1950s", "the background of the illustration is" becomes "the background of the is". Add opening rules
+- [ ] Dataset Builder slice 2 ([spec](docs/superpowers/specs/2026-12-06-dataset-builder-design.md)):
+  **Add from library** (search `image_index.db` by folder, checkpoint, LoRA, prompt words, tags such as
+  `tag:red_lips AND NOT tag:hat`), a background **Tag library** job to fill the tags table (WD for the whole
+  library, PromptGen ~2 s/image), and linking a generated image to its reference image
+- [ ] Dataset Builder: Write dataset could warn about ticked images with no caption (they get only the trigger)
 
 - [ ] **Try People mode on a real batch** (Sort by Color → 🧍 People mode) and report which folders still
   look wrong
@@ -72,7 +85,8 @@
    embeddings stored in the index; ~10 min first scan per 10k images on the 4060, then instant). Weaker on
    anime/stylized faces. Pairs with Source Finder.
 8. **Group by face** — cluster the library into same-person sets
-9. **LoRA dataset builder** — face group → Manual Crop → scrubbed captions → training folder
+9. **LoRA dataset builder** — face group → Manual Crop → scrubbed captions → training folder.
+   ✅ *Partly done in Sorter 3.10* (folders, review, crop, captions, training folder); face grouping and library search are slice 2
 
 ## 🚀 Longer-Term Features
 
