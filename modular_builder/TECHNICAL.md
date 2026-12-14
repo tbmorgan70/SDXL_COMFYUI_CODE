@@ -1,5 +1,51 @@
 # Technical Documentation
 
+## v3.0 (Packs & Recipes)
+
+Design: `docs/superpowers/specs/2026-12-13-modular-builder-v2-design.md`; plan:
+`docs/superpowers/plans/2026-12-13-modular-builder-v2.md`.
+
+```
+modular_builder/
+├── modular_builder_v2.html      # v3 page (UI only)
+├── builder_core.js              # page logic: filters, ★ pools, no-repeat draws, prompt join, batches
+├── builder_server.py            # static files + JSON API, bound to 127.0.0.1
+├── start_server.py              # finds a free port from 8000, opens the v3 page
+├── packlib.py                   # pack file reader
+├── packs/<slot>/<theme>[.<variant>].csv
+├── recipes/<name>.json          # saved recipes; _last.json = where the page left off (git-ignored)
+├── tools/organize_packs.py      # one-time categories/ → packs/ cleanup (propose / apply)
+├── tools/pack_review.csv        # the reviewed proposal table
+└── tests_js/                    # node --test for builder_core.js (run by tests/test_builder_core_js.py)
+```
+
+**Pack file:** optional `prompt_piece` header (only skipped when it is literally that — the legacy page skipped
+line 1 of every file, so 123 header-less files lost their first piece); optional `# tags: a, b`; other `#` lines
+are comments; outer quotes stripped; UTF-8 (cp1252 tolerated). Theme = filename up to the first `.`.
+
+**API** (`builder_server.py`; POST/PUT/DELETE from another site's `Origin` → 403):
+
+| Route | Does |
+|---|---|
+| `GET /api/packs` | `{"packs": [{slot, theme, variant, tags, path, count, pieces}]}` |
+| `POST /api/save-batch` | `{path, mode: overwrite\|append, lines}` → writes UTF-8, one prompt per line; path must be absolute, end in `.txt`, folder must exist |
+| `GET /api/recipes` | `{"recipes": [names]}` (`_last` hidden) |
+| `GET/PUT/DELETE /api/recipes/<name>` | names `^[A-Za-z0-9 _-]{1,64}$` |
+
+**Cleanup:** `python tools/organize_packs.py propose` reads every CSV under `categories/` (never writes there),
+guesses slot/theme/variant/tags, marks identical files and empty files `skip`, renames collisions, and writes
+`tools/pack_review.csv` (UTF-8 with BOM, opens in Excel). Edit `slot`, `theme`, `variant`, `tags`, `action`
+(`keep` / `skip` / `merge` — merge adds a file's pieces to the `keep` row with the same slot/theme/variant).
+`python tools/organize_packs.py apply` validates the table, rebuilds `packs/` (refuses if `packs/` holds files
+the table doesn't produce, unless `--force`) and fails if any kept piece is missing from the output.
+
+**Tests:** `tests/test_packlib.py`, `tests/test_organize_packs.py`, `tests/test_builder_server.py`,
+`tests/test_builder_core_js.py` (skips without Node).
+
+---
+
+# Legacy page
+
 ## Architecture Overview
 
 ### File Structure

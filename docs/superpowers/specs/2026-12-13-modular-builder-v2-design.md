@@ -12,7 +12,7 @@ It has drifted out of daily use because it is slow and messy to drive:
 - **Two naming schemes clash.** Slot-first (`cat_outfit_goth.csv`) and theme-first
   (`cat_novaskyrift_outfit_og.csv`, `cat__miami_pose.csv`). The labeler assumes the second `_` part is the
   slot, so theme-first files show as "Novaskyrift – Outfit og" or " – Miami pose".
-- **194 files have no `prompt_piece` header**, and `parseCSV` always skips line 1, so each of those files
+- **123 files have no `prompt_piece` header** (corrected from 194 during the build), and `parseCSV` always skips line 1, so each of those files
   silently loses its first piece (e.g. `cat_outfit_nova.csv` never offers
   "long black utility coat with luminous trim").
 - **27 sets of byte-identical files** (e.g. `cat_outfit_nova.csv` = `cat_outfit_nova_obsidian.csv`) and
@@ -239,7 +239,7 @@ Batch [50] [overwrite ▾] → [D:\…\prompts\nova_pinup.txt] [Save batch]     
   `<script>` and exercised by a small Node-free check: either a pytest that loads the page in the built-in
   browser, or a manual checklist run in the browser pane — builder's choice, stated in the plan.
 - Real-data check: run step 1 on the real `categories/`, confirm counts (693 files in, 27 duplicate groups
-  skipped, 194 first pieces recovered), apply, open v2, build a recipe, save a batch to a real path, and
+  skipped, 122 first pieces recovered — 123 header-less files, one of them empty), apply, open v2, build a recipe, save a batch to a real path, and
   confirm the ComfyUI node reads it.
 
 ## Left to the builder

@@ -1,16 +1,23 @@
 # 📌 Version Information
 
-**Last Updated:** December 6, 2026
+**Last Updated:** December 13, 2026
 
 ---
 
-## 🎯 Repository Version: 3.11.0
+## 🎯 Repository Version: 3.12.0
 
-**Release Date:** December 6, 2026  
+**Release Date:** December 13, 2026  
 **Status:** ✅ Released  
-**Codename:** "Dataset Builder"
+**Codename:** "Packs & Recipes"
 
-### What's New in 3.11:
+### What's New in 3.12:
+- ✅ **Modular Builder 3.0** — new page with a draggable recipe order, theme/tag filter, ★ all-packs pools,
+  locks, saved recipes, and **Save batch straight to the `.txt` ComfyUI reads**
+- ✅ Prompt pieces reorganised into `modular_builder/packs/<slot>/<theme>[.<variant>].csv` by a reviewable
+  cleanup script; 123 files no longer lose their first piece; duplicates dropped
+- ✅ Design and plan: [docs/superpowers/specs/2026-12-13-modular-builder-v2-design.md](docs/superpowers/specs/2026-12-13-modular-builder-v2-design.md), [docs/superpowers/plans/2026-12-13-modular-builder-v2.md](docs/superpowers/plans/2026-12-13-modular-builder-v2.md)
+
+### What Was New in 3.11:
 - ✅ **Sorter 3.10** — Dataset Builder: folders → review grid (near-duplicate, small and watermark warnings, Manual Crop) → PromptGen captions with style words stripped and a trigger word → numbered image + `.txt` training folder
 - ✅ Optional WD tagger (untested until its first download) and a per-dataset `style_rules.txt`
 - ✅ Design and plan: [docs/superpowers/specs/2026-12-06-dataset-builder-design.md](docs/superpowers/specs/2026-12-06-dataset-builder-design.md), [docs/superpowers/plans/2026-12-06-dataset-builder.md](docs/superpowers/plans/2026-12-06-dataset-builder.md)
@@ -174,19 +181,19 @@ Kept for reference only; will not receive further updates.
 
 ---
 
-### Modular Builder - **v1.0.0** ✅ Active
+### Modular Builder - **v3.0.0** ✅ Active
 **Location:** `modular_builder/`  
 **Status:** Active Development  
-**Last Updated:** March 2026
+**Last Updated:** December 13, 2026
 
 #### Features:
-- Category-based prompt building
-- 168+ category CSV files
-- Vintage categories collection
-- Server-based interface
-- Highly customizable
+- v3 page (`modular_builder_v2.html`): recipe order you drag, theme/tag filter, ★ pools, locks, saved recipes
+- Save batch straight to the ComfyUI prompt `.txt` (overwrite or append)
+- Packs: `packs/<slot>/<theme>[.<variant>].csv`, built from `categories/` by `tools/organize_packs.py`
+- Legacy page (`modular_prompt_builder.html`) and `categories/` kept until v3 is proven
 
 #### Recent Changes:
+- **December 2026 (3.0):** Packs & Recipes — see `modular_builder/CHANGELOG.md`
 - **March 2026:** Resolved duplicate nested structure
 - Preserved unique Nova Skyrift HTML
 - Consolidated vintage categories

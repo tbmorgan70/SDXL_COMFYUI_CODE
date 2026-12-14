@@ -1,5 +1,19 @@
 # Getting Started with Modular Prompt Builder
 
+## v3.0 in two minutes
+1. Double-click `START_SERVER.bat` — `modular_builder_v2.html` opens.
+2. Click a theme (e.g. **nova**) to narrow every slot to that theme's packs.
+3. Drag the slot chips into the order you want; add **Free text** for a fixed base like `1girl, solo`.
+4. 🔒 the slots you want to keep, then **🎲 Shuffle all** until you like the prompt.
+5. Paste the path of the `.txt` your ComfyUI "Text Load Line From File" node reads into the batch bar,
+   pick a count and **Save batch**. Queue in ComfyUI.
+6. **Save as…** to keep the recipe (order, packs, locks, filter and file path) for next time.
+
+Adding pieces: drop a CSV into `packs/<slot>/` named `<theme>.csv` (or `<theme>.<variant>.csv`), one piece per
+line, then reload the page. See README.md for the format.
+
+The sections below describe the legacy page (`modular_prompt_builder.html`).
+
 ## First Time Setup (1 minute)
 
 ### Step 1: Launch the Server

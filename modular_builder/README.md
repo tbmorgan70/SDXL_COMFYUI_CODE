@@ -2,7 +2,33 @@
 
 A powerful, fully customizable prompt builder for AI image generation (SDXL, Stable Diffusion, etc.). Build complex prompts using modular categories, CSV file loading, and dynamic combinations.
 
-## 🎬 Quick Start
+## v3.0 — Packs & Recipes (current page: `modular_builder_v2.html`)
+
+1. **Double-click** `START_SERVER.bat`. The v3 page opens at `http://127.0.0.1:8000/modular_builder_v2.html`.
+2. **Recipe strip** — the slots in your prompt, in order. Drag a chip to reorder, click it to turn it off,
+   `×` to remove, `+ slot` to add one (or *Free text* for something like `1girl, solo`). Quality tags are just
+   another slot, so they can go first, last or anywhere.
+3. **Theme / Tags** — click themes (nova, miami, vintage…) to narrow every slot's pack list at once. `generic`
+   and `base` packs always stay visible. Tag chips cycle *off → only → hide* (e.g. hide `nsfw` or `xcards`).
+4. **Rows** — each slot picks from one pack or from **★ all packs** of the current theme (a pack is chosen
+   first, then a piece, so small packs aren't drowned by big ones). Click the piece to pick by hand,
+   🎲 re-rolls, 🔒 keeps it through Shuffle all and batches.
+5. **Save batch** — set the count, *overwrite* or *append*, and the `.txt` path your ComfyUI
+   "Text Load Line From File" node reads. The file is written directly: no Downloads, no renaming.
+   Within a batch no piece repeats in a pack until that pack has been used up.
+6. **Recipes** — Save / Save as… store the whole setup (order, packs, locks, filter, batch path) in
+   `recipes/<name>.json`. The page reopens where you left off.
+
+### Packs
+Pieces live in `packs/<slot>/<theme>.csv` or `packs/<slot>/<theme>.<variant>.csv`
+(e.g. `packs/outfit/nova.og.csv` is slot *outfit*, theme *nova*, variant *og*). One piece per line; an optional
+first line `prompt_piece`; an optional `# tags: nsfw, closeup` line. A new folder under `packs/` is a new slot.
+
+`packs/` was built from the old `categories/` with `tools/organize_packs.py` (see TECHNICAL.md); your decisions
+are recorded in `tools/pack_review.csv`. The old page (`modular_prompt_builder.html`) and `categories/` are
+untouched and still work — everything below this section describes that legacy page.
+
+## 🎬 Quick Start (legacy page)
 
 1. **Double-click** `START_SERVER.bat` to launch
 2. **Customize** base prompt and quality tags in the input boxes

@@ -1,5 +1,25 @@
 # Changelog
 
+## Version 3.0 - Packs & Recipes (December 13, 2026)
+
+### New
+- **New page `modular_builder_v2.html`** (the old page stays as the legacy page):
+  - **Recipe strip:** drag slots into any order; quality tags, base prompt (Free text) and every slot can sit
+    anywhere; add, remove or switch off slots; save and load recipes by name (`recipes/*.json`)
+  - **Theme and tag filter** narrows every slot's pack list at once; `generic` / `base` packs always shown
+  - **★ all packs** per slot: picks a pack, then a piece, so small packs get their share
+  - Per-slot 🎲 re-roll, 🔒 lock, click-to-pick piece list
+  - **Save batch straight to the `.txt` your ComfyUI node reads** (overwrite or append) — no download/rename
+  - No repeated piece within a pack in a batch until the pack is used up
+- **`packs/<slot>/<theme>[.<variant>].csv`** layout with optional `# tags:` line, built from `categories/` by
+  `tools/organize_packs.py` (propose → review in Excel → apply)
+- Server bound to 127.0.0.1 only, with a small JSON API (packs, save-batch, recipes)
+
+### Fixed
+- Files without a `prompt_piece` header no longer lose their first piece (123 legacy files did)
+- Identical duplicate files (30) and an empty file dropped from the packs; misspelled names
+  (`jewlery`, `hairakeup`, `pallette`, a space in a name) normalised
+
 ## Version 2.0 - Fully Customizable Edition
 
 ### New Features

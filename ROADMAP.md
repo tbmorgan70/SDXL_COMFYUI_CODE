@@ -1,6 +1,6 @@
 # 🗺️ Development Roadmap - Unified Repository
 
-## 🎯 Current Status (v3.11, Sorter 3.10.0 — December 2026)
+## 🎯 Current Status (v3.12, Sorter 3.10.0, Modular Builder 3.0 — December 2026)
 - ✅ Repository consolidation complete
 - ✅ Clean folder structure implemented
 - ✅ Sorter 3.0 production ready (Extract Images, Manual Sort/Triage, HSV color engine)
@@ -19,11 +19,17 @@
 - ✅ People mode for Sort by Color (3.9): skin ignored, white rooms → White, close-ups in black → Black
 - ✅ Dataset Builder slice 1 (3.10): review grid, PromptGen/WD captions, style rules, trigger word, training
   folder with manifest
+- ✅ Modular Builder 3.0 (repo 3.12): packs by slot/theme, recipe order, theme/tag filter, save batch to the
+  ComfyUI prompt file
 - ✅ HTML builders available
 - ✅ Legacy tools archived
 - 🗑️ CivitAI converter removed; standalone ImageExtractor deprecated
 
 ## ⏭️ Next Up
+
+- [ ] **Modular Builder 3.0 in real use**: build recipes, point Save batch at the ComfyUI prompt file
+- [ ] **Retire the legacy modular page** (`modular_prompt_builder.html`) and `modular_builder/categories/` once
+  the v3 page is proven — `tools/pack_review.csv` records how every old file was mapped
 
 - [ ] **Try the Dataset Builder on a real style set** (Sirens_pinups_david_wright, pulp_motels) and grow
   `style_rules.txt`

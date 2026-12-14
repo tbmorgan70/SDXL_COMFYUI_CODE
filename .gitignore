@@ -217,3 +217,9 @@ sorter/duplicate_finder_settings.json
 sorter/crop_favorites.json
 sorter/models/
 sorter/dataset_builder_settings.json
+
+# Brainstorm mockups / plan workspaces
+.superpowers/
+
+# Modular Builder: where the v3 page left off (per user)
+modular_builder/recipes/_last.json
