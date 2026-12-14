@@ -1,97 +1,82 @@
 #!/usr/bin/env python3
 """
-Simple HTTP Server for Nova Skyrift Prompt Builder
-Fixes Chrome file access issues by serving files over HTTP instead of file://
+Local server for the Modular Prompt Builder (v2 page and the legacy page).
 
-Usage: 
-1. Double-click this file, or
-2. Run from command line: python start_server.py
-3. Open the URL shown in your browser
+Usage:
+1. Double-click START_SERVER.bat, or
+2. Run: python start_server.py
+3. The v2 page opens in your browser.
+
+The server only accepts connections from this PC (127.0.0.1). Besides serving the pages and
+pack files it lets the v2 page save prompt batches straight to a .txt file and store recipes
+in the recipes/ folder.
 """
 
-import http.server
-import socketserver
-import webbrowser
-import os
+import socket
 import sys
+import webbrowser
 from pathlib import Path
 
-# Configuration
-PORT = 8000
-HTML_FILE = "modular_prompt_builder.html"  # Main HTML file to open
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-def find_available_port(start_port=8000):
-    """Find an available port starting from start_port"""
-    port = start_port
-    while port < start_port + 100:
-        try:
-            with socketserver.TCPServer(("", port), None) as test_server:
+from builder_server import make_server  # noqa: E402
+
+PORT = 8000
+V2_PAGE = "modular_builder_v2.html"
+LEGACY_PAGE = "modular_prompt_builder.html"
+
+
+def find_available_port(start_port=PORT):
+    """First free port on 127.0.0.1 from start_port, or None."""
+    for port in range(start_port, start_port + 100):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
                 return port
-        except OSError:
-            port += 1
+            except OSError:
+                continue
     return None
 
+
 def main():
-    # Change to the script's directory
-    script_dir = Path(__file__).parent
-    os.chdir(script_dir)
-    
-    print("🚀 Modular Random Prompt Builder Server")
+    script_dir = Path(__file__).resolve().parent
+
+    print("Modular Prompt Builder server")
     print("=" * 50)
-    
-    # Find available port
+
     port = find_available_port(PORT)
     if port is None:
-        print("❌ Could not find an available port!")
+        print("Could not find an available port!")
         input("Press Enter to exit...")
         return
-    
-    # Set up the server
-    handler = http.server.SimpleHTTPRequestHandler
-    
-    # Enable CORS for local development
-    class CORSHTTPRequestHandler(handler):
-        def end_headers(self):
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-            super().end_headers()
-    
+
     try:
-        with socketserver.TCPServer(("", port), CORSHTTPRequestHandler) as httpd:
-            url = f"http://localhost:{port}"
-            html_url = f"{url}/{HTML_FILE}"
-            
-            print(f"✅ Server starting on port {port}")
-            print(f"📁 Serving files from: {script_dir}")
-            print(f"🌐 Server URL: {url}")
-            print(f"🎯 Prompt Builder: {html_url}")
-            print("")
-            print("📋 Available files:")
-            for file in sorted(script_dir.glob("*.html")):
-                print(f"   • {url}/{file.name}")
-            print("")
-            print("🔧 This fixes the Chrome file access issue!")
-            print("💡 Your CSV category files will now load properly.")
-            print("")
-            print("Press Ctrl+C to stop the server")
-            print("=" * 50)
-            
-            # Try to open the browser automatically
-            try:
-                webbrowser.open(html_url)
-                print(f"🌐 Opening {HTML_FILE} in your default browser...")
-            except:
-                print(f"⚠️  Could not auto-open browser. Please visit: {html_url}")
-            
-            # Start serving
-            httpd.serve_forever()
-            
-    except KeyboardInterrupt:
-        print("\n🛑 Server stopped by user")
-    except Exception as e:
-        print(f"❌ Server error: {e}")
+        httpd = make_server(script_dir, port)
+    except OSError as e:
+        print(f"Server error: {e}")
         input("Press Enter to exit...")
+        return
+
+    url = f"http://127.0.0.1:{port}"
+    print(f"Serving:        {script_dir}")
+    print(f"Builder v2:     {url}/{V2_PAGE}")
+    print(f"Legacy builder: {url}/{LEGACY_PAGE}")
+    print("")
+    print("Press Ctrl+C to stop the server")
+    print("=" * 50)
+
+    try:
+        webbrowser.open(f"{url}/{V2_PAGE}")
+    except Exception:
+        print(f"Could not open the browser. Please visit: {url}/{V2_PAGE}")
+
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nServer stopped by user")
+    finally:
+        httpd.server_close()
+
 
 if __name__ == "__main__":
     main()
