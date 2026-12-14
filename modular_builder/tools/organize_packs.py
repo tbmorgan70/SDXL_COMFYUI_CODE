@@ -12,6 +12,7 @@ import argparse
 import csv
 import io
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -214,6 +215,116 @@ def summarize(rows: list[ReviewRow], categories_dir: Path) -> str:
     return "\n".join(lines)
 
 
+NAME_RE = re.compile(r"^[a-z0-9-]+$")
+VARIANT_RE = re.compile(r"^[a-z0-9-]*$")
+
+
+def read_review(path: Path) -> list[ReviewRow]:
+    data = Path(path).read_bytes()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace")
+    rows = []
+    for rec in csv.DictReader(io.StringIO(text)):
+        rec = {k.strip(): (v or "").strip() for k, v in rec.items() if k}
+        try:
+            pieces = int(rec.get("pieces") or 0)
+        except ValueError:
+            pieces = 0
+        rows.append(ReviewRow(
+            source=rec.get("source", ""), pieces=pieces, slot=rec.get("slot", ""),
+            theme=rec.get("theme", ""), variant=rec.get("variant", ""),
+            tags=[t.strip().lower() for t in rec.get("tags", "").split(",") if t.strip()],
+            action=rec.get("action", "").lower(), duplicate_of=rec.get("duplicate_of", ""),
+            note=rec.get("note", ""),
+        ))
+    return rows
+
+
+def _target(r: ReviewRow) -> tuple[str, str, str]:
+    return (r.slot, r.theme, r.variant)
+
+
+def validate(rows: list[ReviewRow]) -> list[str]:
+    errors: list[str] = []
+    keeps: dict[tuple, str] = {}
+    for r in rows:
+        if r.action not in ACTIONS:
+            errors.append(f"{r.source}: unknown action '{r.action}' (use keep, skip or merge)")
+            continue
+        if r.action == "skip":
+            continue
+        if not NAME_RE.match(r.slot):
+            errors.append(f"{r.source}: slot '{r.slot}' missing or invalid (lower-case letters, digits, -)")
+        if not NAME_RE.match(r.theme):
+            errors.append(f"{r.source}: theme '{r.theme}' missing or invalid (lower-case letters, digits, -)")
+        if not VARIANT_RE.match(r.variant):
+            errors.append(f"{r.source}: variant '{r.variant}' invalid (lower-case letters, digits, -)")
+        if r.action == "keep":
+            if _target(r) in keeps:
+                errors.append(f"{r.source}: same slot/theme/variant as {keeps[_target(r)]} "
+                              "(change one, or set action=merge)")
+            else:
+                keeps[_target(r)] = r.source
+    for r in rows:
+        if r.action == "merge" and _target(r) not in keeps:
+            errors.append(f"{r.source}: action=merge but no keep row has slot/theme/variant {_target(r)}")
+    return errors
+
+
+def _pack_filename(slot: str, theme: str, variant: str) -> Path:
+    return Path(slot) / (f"{theme}.{variant}.csv" if variant else f"{theme}.csv")
+
+
+def apply(rows: list[ReviewRow], categories_dir: Path, packs_dir: Path, force: bool = False) -> dict:
+    errors = validate(rows)
+    if errors:
+        raise SystemExit("Review table has problems:\n  " + "\n  ".join(errors))
+    categories_dir, packs_dir = Path(categories_dir), Path(packs_dir)
+
+    groups: dict[tuple, list[ReviewRow]] = {}
+    for r in rows:
+        if r.action == "keep":
+            groups.setdefault(_target(r), []).insert(0, r)
+        elif r.action == "merge":
+            groups.setdefault(_target(r), []).append(r)
+    targets = {_pack_filename(*t) for t in groups}
+
+    if packs_dir.exists():
+        foreign = sorted(p.relative_to(packs_dir).as_posix() for p in packs_dir.rglob("*")
+                         if p.is_file() and p.relative_to(packs_dir) not in targets)
+        if foreign and not force:
+            raise SystemExit("packs/ holds files this review would delete (re-run with --force to "
+                             "delete them):\n  " + "\n  ".join(foreign))
+        shutil.rmtree(packs_dir)
+
+    pieces_in = pieces_out = 0
+    for target, members in groups.items():
+        pieces: list[str] = []
+        tags: list[str] = []
+        sources: dict[str, list[str]] = {}
+        for r in members:
+            src = load_pieces(categories_dir / r.source)
+            sources[r.source] = src
+            pieces_in += len(src)
+            pieces.extend(src)
+            tags.extend(t for t in r.tags if t not in tags)
+        unique = list(dict.fromkeys(pieces))
+        lines = [HEADER] + ([f"# tags: {', '.join(tags)}"] if tags else []) + unique
+        out = packs_dir / _pack_filename(*target)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+
+        written = set(parse_pack_text(read_text(out))[0])
+        for source, src in sources.items():
+            missing = [p for p in src if p not in written]
+            if missing:
+                raise SystemExit(f"{source}: piece lost writing {out}: {missing[0]!r}")
+        pieces_out += len(unique)
+    return {"packs_written": len(groups), "pieces_in": pieces_in, "pieces_out": pieces_out}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -233,8 +344,16 @@ def main(argv: list[str] | None = None) -> int:
         print(summarize(rows, args.categories))
         print(f"\nReview table: {args.review}")
         return 0
-    print("apply: not implemented yet", file=sys.stderr)
-    return 2
+    try:
+        result = apply(read_review(args.review), args.categories, args.packs, force=args.force)
+    except SystemExit as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"packs written: {result['packs_written']}\n"
+          f"pieces in:     {result['pieces_in']} (from kept/merged files)\n"
+          f"pieces out:    {result['pieces_out']} (exact repeats inside a pack removed)\n"
+          f"into:          {args.packs}")
+    return 0
 
 
 if __name__ == "__main__":

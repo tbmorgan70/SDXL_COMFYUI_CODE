@@ -128,3 +128,118 @@ def test_write_review_has_bom_and_columns(tmp_path):
     rows = list(csv.reader(data.decode("utf-8-sig").splitlines()))
     assert rows[0] == ["source", "pieces", "slot", "theme", "variant", "tags", "action", "duplicate_of", "note"]
     assert rows[1] == ["a.csv", "3", "pose", "miami", "", "nsfw, x", "keep", "", ""]
+
+
+# --- Task 3: apply -------------------------------------------------------------------------------
+
+from organize_packs import apply, read_review, validate  # noqa: E402
+
+
+def _row(source, slot="pose", theme="generic", variant="", tags=None, action="keep", pieces=1):
+    return ReviewRow(source, pieces, slot, theme, variant, tags or [], action, "", "")
+
+
+def test_apply_writes_pack_with_header_and_tags(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "cat_pose_generic.csv", "a\nb\na\n")
+    result = apply([_row("cat_pose_generic.csv", tags=["nsfw"])], cats, packs)
+    out = (packs / "pose" / "generic.csv").read_bytes().decode("utf-8")
+    assert out == "prompt_piece\n# tags: nsfw\na\nb\n"
+    assert result == {"packs_written": 1, "pieces_in": 3, "pieces_out": 2}
+
+
+def test_apply_variant_in_filename(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "a.csv", "x\n")
+    apply([_row("a.csv", slot="outfit", theme="nova", variant="og")], cats, packs)
+    assert (packs / "outfit" / "nova.og.csv").exists()
+
+
+def test_apply_merge_unions_pieces_and_tags(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "a.csv", "x\ny\n")
+    _write(cats / "b.csv", "y\nz\n")
+    rows = [_row("a.csv", tags=["sfw"]), _row("b.csv", tags=["nsfw"], action="merge")]
+    apply(rows, cats, packs)
+    out = (packs / "pose" / "generic.csv").read_text(encoding="utf-8")
+    assert out == "prompt_piece\n# tags: sfw, nsfw\nx\ny\nz\n"
+
+
+def test_apply_skips_skip_rows(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "a.csv", "x\n")
+    apply([_row("a.csv", action="skip", slot="")], cats, packs)
+    assert not list(packs.rglob("*.csv"))
+
+
+def test_validate_rejects_missing_slot_and_double_target():
+    errors = validate([_row("a.csv", slot=""), _row("b.csv"), _row("c.csv")])
+    assert any("a.csv" in e and "slot" in e for e in errors)
+    assert any("c.csv" in e and "b.csv" in e for e in errors)
+
+
+def test_validate_rejects_bad_names_and_actions():
+    errors = validate([_row("a.csv", theme="Nova Og"), _row("b.csv", theme="x", action="maybe")])
+    assert any("a.csv" in e and "theme" in e for e in errors)
+    assert any("b.csv" in e and "action" in e for e in errors)
+
+
+def test_validate_merge_needs_a_keep_row():
+    errors = validate([_row("a.csv", action="merge")])
+    assert any("a.csv" in e and "merge" in e for e in errors)
+
+
+def test_apply_refuses_invalid_rows(tmp_path):
+    with pytest.raises(SystemExit):
+        apply([_row("a.csv", slot="")], tmp_path / "categories", tmp_path / "packs")
+
+
+def test_apply_refuses_foreign_files_without_force(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "a.csv", "x\n")
+    _write(packs / "outfit" / "hand_made.csv", "mine\n")
+    with pytest.raises(SystemExit) as exc:
+        apply([_row("a.csv")], cats, packs)
+    assert "hand_made.csv" in str(exc.value)
+    assert (packs / "outfit" / "hand_made.csv").exists()
+    apply([_row("a.csv")], cats, packs, force=True)
+    assert not (packs / "outfit" / "hand_made.csv").exists()
+    assert (packs / "pose" / "generic.csv").exists()
+
+
+def test_apply_rerun_over_its_own_output_is_allowed(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "a.csv", "x\n")
+    apply([_row("a.csv")], cats, packs)
+    apply([_row("a.csv")], cats, packs)
+    assert (packs / "pose" / "generic.csv").exists()
+
+
+def test_apply_never_touches_categories(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "a.csv", "x\ny\n")
+    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in cats.rglob("*")}
+    apply([_row("a.csv")], cats, packs)
+    assert {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in cats.rglob("*")} == before
+
+
+def test_read_review_cp1252(tmp_path):
+    path = tmp_path / "review.csv"
+    path.write_bytes(
+        "source,pieces,slot,theme,variant,tags,action,duplicate_of,note\r\n"
+        "caf\xe9.csv,2,pose,generic,,nsfw,keep,,\r\n".encode("cp1252")
+    )
+    rows = read_review(path)
+    assert rows[0].source == "café.csv" and rows[0].tags == ["nsfw"] and rows[0].pieces == 2
+
+
+def test_roundtrip_propose_review_apply(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "cat_outfit_nova.csv", "a\nb\n")
+    _write(cats / "cat_outfit_nova_og.csv", "prompt_piece\nc\n")
+    _write(cats / "cat_outfit_nova_copy.csv", "a\nb\n")
+    review = tmp_path / "review.csv"
+    write_review(propose(cats), review)
+    result = apply(read_review(review), cats, packs)
+    assert result["pieces_out"] == 3
+    assert sorted(p.name for p in (packs / "outfit").iterdir()) == ["nova.csv", "nova.og.csv"]
