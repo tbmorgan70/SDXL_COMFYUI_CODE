@@ -1,0 +1,241 @@
+"""One-time, reviewable cleanup of legacy prompt-piece CSVs into packs/<slot>/<theme>[.<variant>].csv.
+
+    python modular_builder/tools/organize_packs.py propose   # writes tools/pack_review.csv
+    (edit pack_review.csv in Excel: slot, theme, variant, tags, action)
+    python modular_builder/tools/organize_packs.py apply     # writes packs/
+
+categories/ is only ever read.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BUILDER = HERE.parent
+sys.path.insert(0, str(BUILDER))
+
+from packlib import HEADER, parse_pack_text, read_text  # noqa: E402
+
+SLOTS = {
+    "quality", "base", "subject", "bodytype", "race", "age", "expression", "emotion", "eyes", "hair",
+    "makeup", "hairmakeup", "skin", "outfit", "footwear", "accessories", "jewelry", "weapon", "pose",
+    "action", "setting", "scene", "lighting", "camera", "lens", "palette", "mood", "vibe", "style",
+    "artreference", "visualfx", "texture", "medium", "composition", "details",
+    "atmosphere", "motif", "markmaking", "surface", "fx", "background",
+}
+TYPOS = {"jewlery": "jewelry", "hairakeup": "hairmakeup", "pallette": "palette", "outfit1": "outfit",
+         "scene1": "scene", "clothing": "outfit", "colors": "palette", "outfits": "outfit",
+         "settings": "setting", "specialdetails": "details"}
+TAG_TOKENS = {"nsfw", "sfw", "pg13", "full"}
+THEME_ALIASES = {"novaskyrift": "nova", "obsidian": "nova"}
+LEADING_NOISE = {"cat", "x"}
+
+XCARDS_ROOT = "xcards_aio_categories"
+XCARDS_SLOTS = {
+    "1Q_Quality": "quality", "2G_Girl/Age": "age", "2G_Girl/Anatomy": "bodytype", "2G_Girl/Body": "bodytype",
+    "2G_Girl/Beauty": "details", "2G_Girl/Expressions": "expression", "2G_Girl/Eyes": "eyes",
+    "2G_Girl/Hair": "hair", "2G_Girl/Makeup": "makeup", "2G_Girl/Race": "race", "2G_Girl/Skin": "skin",
+    "3C_Clothing/Footwear": "footwear", "3C_Clothing": "outfit", "4P_Pose": "pose", "5L_Locations": "setting",
+    "6E_AltCulture": "style", "8F_Cosplay_Furry": "outfit", "7R_Randomizer": "action",
+    "9B_BDSM/Loc": "setting", "9B_BDSM/Outfit": "outfit",
+}
+NSFW_XCARDS = ("2G_Girl/Anatomy", "3C_Clothing/Main/Panties", "3C_Clothing/Main/Sexy", "9B_BDSM")
+VARIANT_MAX = 40
+
+COLUMNS = ["source", "pieces", "slot", "theme", "variant", "tags", "action", "duplicate_of", "note"]
+ACTIONS = {"keep", "skip", "merge"}
+
+
+@dataclass
+class ReviewRow:
+    source: str
+    pieces: int
+    slot: str
+    theme: str
+    variant: str
+    tags: list[str] = field(default_factory=list)
+    action: str = "keep"
+    duplicate_of: str = ""
+    note: str = ""
+
+
+def _clean(token: str) -> str:
+    return re.sub(r"[^a-z0-9-]", "", token.lower().replace("_", "-").replace(" ", "-")).strip("-")
+
+
+def _dash_join(parts: list[str], limit: int | None = None) -> str:
+    joined = re.sub(r"-{2,}", "-", "-".join(p for p in (_clean(x) for x in parts) if p))
+    if limit is not None:
+        joined = joined[:limit]
+    return joined.strip("-")
+
+
+def _guess_xcards(rel: str) -> tuple[str, str, str, list[str], str]:
+    inner = rel[len(XCARDS_ROOT) + 1:]
+    inner_noext = inner[:-4] if inner.lower().endswith(".csv") else inner
+    folder = inner_noext.rsplit("/", 1)[0] if "/" in inner_noext else ""
+    slot, rest = "", inner_noext
+    for prefix in sorted(XCARDS_SLOTS, key=len, reverse=True):
+        if folder == prefix or folder.startswith(prefix + "/"):
+            slot, rest = XCARDS_SLOTS[prefix], inner_noext[len(prefix) + 1:]
+            break
+    tags = ["xcards"]
+    if any(inner.startswith(p + "/") or inner == p for p in NSFW_XCARDS):
+        tags.append("nsfw")
+    # The converted stems repeat their folders ("Piercing/placement/cat_piercing_placement_nipple"):
+    # keep only the stem words the folders don't already say.
+    rest_folders, stem = (rest.rsplit("/", 1) if "/" in rest else ("", rest))
+    folder_words = {w for part in folder.split("/") for w in re.split(r"[_\s]+", part.lower()) if w}
+    stem_tokens = [t for t in re.split(r"[_\s]+", stem.lower()) if t and t != "cat"]
+    if not slot:  # unmapped section: a slot word in the file name is a good guess
+        slot = next((TYPOS.get(t, t) for t in stem_tokens if TYPOS.get(t, t) in SLOTS), "")
+    stem_tokens = [t for t in stem_tokens if t not in folder_words] or stem_tokens
+    parts = (rest_folders.split("/") if rest_folders else []) + stem_tokens
+    variant = _dash_join(parts, VARIANT_MAX)
+    return slot, "xcards", variant, tags, "" if slot else "needs slot"
+
+
+def guess_slot_theme(rel_path: str) -> tuple[str, str, str, list[str], str]:
+    """(slot, theme, variant, tags, note) for a legacy CSV path relative to categories/."""
+    rel = rel_path.replace("\\", "/")
+    if rel.startswith(XCARDS_ROOT + "/"):
+        return _guess_xcards(rel)
+    stem = rel.rsplit("/", 1)[-1]
+    if stem.lower().endswith(".csv"):
+        stem = stem[:-4]
+    tokens = [t for t in re.split(r"[_\s]+", stem.lower().strip()) if t]
+    while tokens and tokens[0] in LEADING_NOISE:
+        tokens.pop(0)
+    tokens = [TYPOS.get(t, t) for t in tokens]
+
+    tags = [t for t in tokens if t in TAG_TOKENS]
+    tokens = [t for t in tokens if t not in TAG_TOKENS]
+
+    slot, slot_span = "", (0, 0)
+    for i in range(len(tokens)):
+        pair = tokens[i] + tokens[i + 1] if i + 1 < len(tokens) else None
+        if pair and pair in SLOTS:
+            slot, slot_span = pair, (i, i + 2)
+            break
+        if tokens[i] in SLOTS:
+            slot, slot_span = tokens[i], (i, i + 1)
+            break
+    rest = tokens[:slot_span[0]] + tokens[slot_span[1]:] if slot else tokens
+    rest = [r for r in (_clean(t) for t in rest) if r]
+    theme = THEME_ALIASES.get(rest[0], rest[0]) if rest else "generic"
+    variant = _dash_join(rest[1:])
+    return slot, theme, variant, tags, "" if slot else "needs slot"
+
+
+def _iter_csvs(categories_dir: Path):
+    for f in sorted(categories_dir.rglob("*")):
+        if f.is_file() and f.suffix.lower() == ".csv":
+            yield f.relative_to(categories_dir).as_posix(), f
+
+
+def load_pieces(path: Path) -> list[str]:
+    return parse_pack_text(read_text(path))[0]
+
+
+def _has_header(text: str) -> bool:
+    for line in text.lstrip("﻿").splitlines():
+        if line.strip():
+            return line.strip().lower() == HEADER
+    return True
+
+
+def propose(categories_dir: Path) -> list[ReviewRow]:
+    categories_dir = Path(categories_dir)
+    rows: list[ReviewRow] = []
+    seen_content: dict[tuple, str] = {}
+    targets: dict[tuple, str] = {}
+    for rel, path in sorted(_iter_csvs(categories_dir), key=lambda x: x[0]):
+        pieces = load_pieces(path)
+        slot, theme, variant, tags, note = guess_slot_theme(rel)
+        row = ReviewRow(rel, len(pieces), slot, theme, variant, tags, "keep", "", note)
+        key = tuple(pieces)
+        if not pieces:
+            row.action, row.note = "skip", "empty file"
+        elif key in seen_content:
+            row.action, row.duplicate_of = "skip", seen_content[key]
+        else:
+            seen_content[key] = rel
+            if slot:
+                target = (slot, theme, variant)
+                if target in targets:
+                    by_tag = _dash_join([variant] + tags) if tags else ""
+                    if by_tag and (slot, theme, by_tag) not in targets:
+                        row.variant = by_tag
+                    else:
+                        n = 2
+                        while (slot, theme, f"{variant}-{n}" if variant else str(n)) in targets:
+                            n += 1
+                        row.variant = f"{variant}-{n}" if variant else str(n)
+                    row.note = f"renamed: collides with {targets[target]}; set action=merge to combine"
+                    target = (slot, theme, row.variant)
+                targets[target] = rel
+        rows.append(row)
+    return rows
+
+
+def write_review(rows: list[ReviewRow], path: Path) -> None:
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\r\n")
+    w.writerow(COLUMNS)
+    for r in rows:
+        w.writerow([r.source, r.pieces, r.slot, r.theme, r.variant, ", ".join(r.tags), r.action,
+                    r.duplicate_of, r.note])
+    Path(path).write_text(buf.getvalue(), encoding="utf-8-sig", newline="")
+
+
+def summarize(rows: list[ReviewRow], categories_dir: Path) -> str:
+    recovered = sum(
+        1 for r in rows
+        if r.pieces and not _has_header(read_text(Path(categories_dir) / r.source))
+    )
+    dups = sum(1 for r in rows if r.duplicate_of)
+    empty = sum(1 for r in rows if r.note == "empty file")
+    needs = [r.source for r in rows if r.action != "skip" and not r.slot]
+    lines = [
+        f"files:                 {len(rows)}",
+        f"pieces:                {sum(r.pieces for r in rows)}",
+        f"duplicate files skip:  {dups}",
+        f"empty files skip:      {empty}",
+        f"first pieces recovered:{recovered:>3} files had no prompt_piece header",
+        f"needs slot:            {len(needs)}",
+    ]
+    lines += [f"  - {s}" for s in needs]
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("propose")
+    p.add_argument("--categories", type=Path, default=BUILDER / "categories")
+    p.add_argument("--review", type=Path, default=HERE / "pack_review.csv")
+    a = sub.add_parser("apply")
+    a.add_argument("--review", type=Path, default=HERE / "pack_review.csv")
+    a.add_argument("--categories", type=Path, default=BUILDER / "categories")
+    a.add_argument("--packs", type=Path, default=BUILDER / "packs")
+    a.add_argument("--force", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "propose":
+        rows = propose(args.categories)
+        write_review(rows, args.review)
+        print(summarize(rows, args.categories))
+        print(f"\nReview table: {args.review}")
+        return 0
+    print("apply: not implemented yet", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
