@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import os
 import re
 import shutil
 import sys
@@ -344,10 +345,12 @@ def _pack_filename(slot: str, theme: str, variant: str) -> Path:
 
 
 def apply(rows: list[ReviewRow], categories_dir: Path, packs_dir: Path, force: bool = False) -> dict:
+    categories_dir, packs_dir = Path(categories_dir), Path(packs_dir)
     errors = validate(rows)
+    errors += [f"{r.source}: source file not found in {categories_dir}" for r in rows
+               if r.action in ("keep", "merge") and not (categories_dir / r.source).is_file()]
     if errors:
         raise SystemExit("Review table has problems:\n  " + "\n  ".join(errors))
-    categories_dir, packs_dir = Path(categories_dir), Path(packs_dir)
 
     groups: dict[tuple, list[ReviewRow]] = {}
     for r in rows:
@@ -363,8 +366,25 @@ def apply(rows: list[ReviewRow], categories_dir: Path, packs_dir: Path, force: b
         if foreign and not force:
             raise SystemExit("packs/ holds files this review would delete (re-run with --force to "
                              "delete them):\n  " + "\n  ".join(foreign))
-        shutil.rmtree(packs_dir)
 
+    # Build next to packs/ and swap in at the end, so a failure leaves the old packs/ untouched.
+    final_dir = packs_dir
+    packs_dir = final_dir.with_name(final_dir.name + ".building")
+    if packs_dir.exists():
+        shutil.rmtree(packs_dir)
+    packs_dir.mkdir(parents=True)
+    try:
+        result = _write_packs(groups, categories_dir, packs_dir)
+    except BaseException:
+        shutil.rmtree(packs_dir, ignore_errors=True)
+        raise
+    if final_dir.exists():
+        shutil.rmtree(final_dir)
+    os.replace(packs_dir, final_dir)
+    return result
+
+
+def _write_packs(groups: dict, categories_dir: Path, packs_dir: Path) -> dict:
     pieces_in = pieces_out = 0
     for target, members in groups.items():
         pieces: list[str] = []

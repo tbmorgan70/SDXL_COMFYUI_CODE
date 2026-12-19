@@ -174,3 +174,34 @@ def test_recipe_bad_names(server, base, name):
     status, _ = _call(server, "PUT", f"/api/recipes/{name}", {"name": "x"})
     assert status == 400
     assert not [p for p in base.parent.rglob("*.json")]
+
+
+# --- final review fixes ---------------------------------------------------------------------------
+
+def test_save_batch_with_no_lines_refuses_and_keeps_file(server, tmp_path):
+    out = tmp_path / "out.txt"
+    out.write_text("old1\nold2\n", encoding="utf-8")
+    status, body = _call(server, "POST", "/api/save-batch",
+                         {"path": str(out), "mode": "overwrite", "lines": ["", "  ", ""]})
+    assert status == 400 and "nothing to write" in body["error"]
+    assert out.read_text(encoding="utf-8") == "old1\nold2\n"
+
+
+def test_save_batch_os_error_returns_json_500(server, tmp_path):
+    folder = tmp_path / "looks_like.txt"
+    folder.mkdir()
+    status, body = _call(server, "POST", "/api/save-batch",
+                         {"path": str(folder), "mode": "overwrite", "lines": ["a"]})
+    assert status == 500 and "error" in body
+
+
+def test_corrupt_recipe_returns_json_500(server, base):
+    (base / "recipes").mkdir()
+    (base / "recipes" / "bad.json").write_text("{not json", encoding="utf-8")
+    status, body = _call(server, "GET", "/api/recipes/bad")
+    assert status == 500 and "bad" in body["error"]
+
+
+def test_recipe_put_leaves_no_temp_files(server, base):
+    assert _call(server, "PUT", "/api/recipes/_last", {"name": "x"})[0] == 200
+    assert sorted(p.name for p in (base / "recipes").iterdir()) == ["_last.json"]

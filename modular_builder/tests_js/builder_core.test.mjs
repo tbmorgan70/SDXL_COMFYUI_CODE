@@ -128,3 +128,23 @@ test("makeBatch with a missing pack still returns count lines", () => {
   };
   assert.deepEqual(Core.makeBatch(recipe, PACKS, 3, Core.mulberry32(1), {}), ["", "", ""]);
 });
+
+// --- final review fixes ---
+test("restorePiece drops a saved piece whose pack is gone", () => {
+  assert.equal(Core.restorePiece(PACKS, { pack: "packs/outfit/deleted.csv", piece: "old" }), "");
+  assert.equal(Core.restorePiece(PACKS, { pack: "packs/outfit/nova.csv", piece: "coat" }), "coat");
+  assert.equal(Core.restorePiece(PACKS, { pack: "*", piece: "coat" }), "coat");
+  assert.equal(Core.restorePiece(PACKS, { pack: "*" }), "");
+});
+
+test("staleSlots finds unlocked star rows whose piece the filter now hides", () => {
+  const recipe = { filter: { themes: [], includeTags: [], excludeTags: ["nsfw"] }, slots: [
+    { id: "a", slot: "outfit", pack: "*", enabled: true },
+    { id: "b", slot: "outfit", pack: "*", enabled: true, locked: true },
+    { id: "c", slot: "outfit", pack: "packs/outfit/miami.csv", enabled: true },
+    { id: "d", slot: "outfit", pack: "*", enabled: true },
+    { id: "e", slot: Core.FREE, text: "x" },
+  ] };
+  const current = { a: "bikini", b: "bikini", c: "bikini", d: "coat" };
+  assert.deepEqual(Core.staleSlots(PACKS, recipe, current), ["a"]);
+});

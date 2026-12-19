@@ -310,3 +310,31 @@ def test_decide_cli_updates_review_and_prints_generated_rows(tmp_path, capsys):
     assert (rows["b.csv"].theme, rows["b.csv"].variant) == ("ultra", "ultra1")
     out = capsys.readouterr().out
     assert "b.csv,hair,ultra,ultra1,,keep" in out and "decisions applied: 1" in out
+
+
+def test_apply_missing_source_is_a_validation_error_and_keeps_old_packs(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "cat_pose_generic.csv", "a\n")
+    apply([_row("cat_pose_generic.csv")], cats, packs)
+    with pytest.raises(SystemExit, match="gone.csv"):
+        apply([_row("cat_pose_generic.csv"), _row("gone.csv", slot="hair")], cats, packs)
+    assert (packs / "pose" / "generic.csv").is_file()
+
+
+def test_apply_failure_midway_leaves_previous_packs_intact(tmp_path, monkeypatch):
+    import organize_packs
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "cat_pose_generic.csv", "a\n")
+    _write(cats / "cat_hair_generic.csv", "b\n")
+    rows = [_row("cat_pose_generic.csv"), _row("cat_hair_generic.csv", slot="hair")]
+    apply(rows, cats, packs)
+    before = sorted(p.relative_to(packs).as_posix() for p in packs.rglob("*.csv"))
+    real = organize_packs.parse_pack_text
+    # written packs (they start with the header) read back empty, so every piece is "lost"
+    monkeypatch.setattr(organize_packs, "parse_pack_text",
+                        lambda text: ([], []) if text.startswith("prompt_piece") else real(text))
+    with pytest.raises(SystemExit, match="piece lost"):
+        apply(rows, cats, packs)
+    monkeypatch.setattr(organize_packs, "parse_pack_text", real)
+    assert sorted(p.relative_to(packs).as_posix() for p in packs.rglob("*.csv")) == before
+    assert not list(tmp_path.glob("packs.*"))

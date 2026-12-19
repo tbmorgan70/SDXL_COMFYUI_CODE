@@ -101,7 +101,29 @@
     return out;
   }
 
-  const api = { ALWAYS_SHOWN, FREE, visiblePacks, poolFor, mulberry32, createDrawer, composePrompt, makeBatch };
+  /** A recipe's saved piece, unless it was pinned to a pack that no longer exists. */
+  function restorePiece(packs, s) {
+    if (!s || !s.piece) return "";
+    if (s.pack === "*" || s.pack == null) return s.piece;
+    return packs.some((p) => p.path === s.pack) ? s.piece : "";
+  }
+
+  /** Ids of unlocked, enabled ★ rows whose current piece is no longer in their filtered pool. */
+  function staleSlots(packs, recipe, current) {
+    const out = [];
+    for (const s of recipe.slots || []) {
+      if (s.slot === FREE || s.locked || s.enabled === false) continue;
+      if (!(s.pack === "*" || s.pack == null)) continue;
+      const piece = (current || {})[s.id];
+      if (!piece) continue;
+      const pool = visiblePacks(packs, s.slot, recipe.filter);
+      if (!pool.some((p) => (p.pieces || []).includes(piece))) out.push(s.id);
+    }
+    return out;
+  }
+
+  const api = { ALWAYS_SHOWN, FREE, visiblePacks, poolFor, mulberry32, createDrawer, composePrompt, makeBatch,
+    restorePiece, staleSlots };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.BuilderCore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

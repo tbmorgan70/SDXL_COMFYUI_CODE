@@ -12,6 +12,7 @@ Bound to 127.0.0.1 only.
 from __future__ import annotations
 
 import json
+import os
 import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -58,6 +59,8 @@ def save_batch(payload: dict) -> dict:
     if mode not in ("overwrite", "append"):
         raise ApiError(400, "mode must be 'overwrite' or 'append'")
     lines = _clean_lines(payload.get("lines"))
+    if not lines:
+        raise ApiError(400, "nothing to write: every slot is empty (check the filter and the packs)")
     text = "".join(f"{line}\n" for line in lines)
     if mode == "append" and path.exists():
         existing = path.read_bytes()
@@ -128,6 +131,10 @@ class BuilderHandler(SimpleHTTPRequestHandler):
                 raise ApiError(404, "unknown API route")
         except ApiError as e:
             self._send_json(e.status, {"error": str(e)})
+        except OSError as e:
+            self._send_json(500, {"error": f"could not read or write the file: {e}"})
+        except ValueError as e:
+            self._send_json(400, {"error": f"bad request: {e}"})
         return True
 
     def _recipe(self, method: str, raw_name: str) -> None:
@@ -136,11 +143,17 @@ class BuilderHandler(SimpleHTTPRequestHandler):
         if method == "GET":
             if not target.is_file():
                 raise ApiError(404, f"no recipe named {name}")
-            self._send_json(200, json.loads(target.read_text(encoding="utf-8")))
+            try:
+                data = json.loads(target.read_text(encoding="utf-8"))
+            except ValueError:
+                raise ApiError(500, f"recipe {name} is damaged (not valid JSON): {target}")
+            self._send_json(200, data)
         elif method == "PUT":
             body = self._read_json()
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp = target.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, target)
             self._send_json(200, {"saved": name})
         elif method == "DELETE":
             if not target.is_file():

@@ -174,6 +174,13 @@ const packByPath = (path) => state.packs.find((p) => p.path === path);
 function pool(s) { return Core.poolFor(state.packs, s.slot, s.pack, state.recipe.filter); }
 function reroll(s) { state.current[s.id] = rowDrawer.draw(pool(s)); }
 
+// After a filter change: re-roll unlocked ★ rows whose piece the filter now hides.
+function filterChanged() {
+  const stale = new Set(Core.staleSlots(state.packs, state.recipe, state.current));
+  for (const s of state.recipe.slots) if (stale.has(s.id)) reroll(s);
+  changed();
+}
+
 function currentPrompt() {
   const values = {};
   for (const s of state.recipe.slots) values[s.id] = state.current[s.id] || "";
@@ -207,13 +214,13 @@ function renderThemes() {
   bar.replaceChildren(el("span", { class: "label", text: "Theme" }));
   const f = state.recipe.filter;
   bar.append(el("span", { class: "chip" + (f.themes.length ? "" : " on"), text: "All",
-    onclick: () => { f.themes = []; changed(); } }));
+    onclick: () => { f.themes = []; filterChanged(); } }));
   for (const t of allThemes()) {
     if (Core.ALWAYS_SHOWN.includes(t)) continue;
     bar.append(el("span", { class: "chip" + (f.themes.includes(t) ? " on" : ""), text: t,
       onclick: () => {
         f.themes = f.themes.includes(t) ? f.themes.filter((x) => x !== t) : [...f.themes, t];
-        changed();
+        filterChanged();
       } }));
   }
 }
@@ -233,7 +240,7 @@ function renderTags() {
         f.excludeTags = f.excludeTags.filter((x) => x !== t);
         if (mode === "") f.includeTags.push(t);
         else if (mode === "inc") f.excludeTags.push(t);
-        changed();
+        filterChanged();
       } }));
   }
 }
@@ -374,7 +381,8 @@ function loadRecipe(r) {
   rowDrawer.reset();
   for (const s of state.recipe.slots) {
     if (s.slot === Core.FREE) continue;
-    if (s.piece) state.current[s.id] = s.piece;
+    const saved = Core.restorePiece(state.packs, s);
+    if (saved) state.current[s.id] = saved;
     else reroll(s);
   }
   renderBatch();
