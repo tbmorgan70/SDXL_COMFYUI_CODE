@@ -11,22 +11,22 @@ cat__miami_pose.csv,20,pose,miami,,,keep,,
 cat__miami_settings.csv,20,setting,miami,,,keep,,
 cat_abstract_atmosphere_.csv,20,atmosphere,abstract,,,keep,,
 cat_abstract_composition_.csv,20,composition,abstract,,,keep,,
-cat_abstract_horizon_treatments.csv,20,,abstract,horizon-treatments,,keep,,needs slot
+cat_abstract_horizon_treatments.csv,20,composition,abstract,horizon-treatments,,keep,,needs slot
 cat_abstract_markmaking_fineart.csv,20,markmaking,abstract,fineart,,keep,,
 cat_abstract_medium_surface_fineart.csv,20,medium,abstract,surface-fineart,,keep,,
 cat_abstract_motif_abstract.csv,20,motif,abstract,abstract,,keep,,
 cat_abstract_palette_contemporary.csv,20,palette,abstract,contemporary,,keep,,
-cat_abstract_printmaking_effects.csv,25,,abstract,printmaking-effects,,keep,,needs slot
+cat_abstract_printmaking_effects.csv,25,markmaking,abstract,printmaking-effects,,keep,,needs slot
 cat_abstract_texture_.csv,20,texture,abstract,,,keep,,
 cat_accessories_Nova_og.csv,25,accessories,nova,og,,keep,,
 cat_accessories_generic.csv,29,accessories,generic,,,keep,,
 cat_accessories_goth.csv,33,accessories,goth,,,keep,,
 cat_accessories_punk.csv,32,accessories,punk,,,keep,,
-cat_accessories_space.csv,10,accessories,space,,,keep,,
-cat_accessories_space_nsfw.csv,10,accessories,space,nsfw,nsfw,keep,,renamed: collides with cat_accessories_space.csv; set action=merge to combine
+cat_accessories_space.csv,10,accessories,spacetime,space,,keep,,
+cat_accessories_space_nsfw.csv,10,accessories,spacetime,space-nsfw,nsfw,keep,,renamed: collides with cat_accessories_space.csv; set action=merge to combine
 cat_accessories_spacetime.csv,40,accessories,spacetime,,,keep,,
-cat_accessories_time.csv,10,accessories,time,,,keep,,
-cat_accessories_time_nsfw.csv,10,accessories,time,nsfw,nsfw,keep,,renamed: collides with cat_accessories_time.csv; set action=merge to combine
+cat_accessories_time.csv,10,accessories,spacetime,time,,keep,,
+cat_accessories_time_nsfw.csv,10,accessories,spacetime,time-nsfw,nsfw,keep,,renamed: collides with cat_accessories_time.csv; set action=merge to combine
 cat_action_spacetime.csv,40,action,spacetime,,,keep,,
 cat_artreference_Nova_og.csv,25,artreference,nova,og,,keep,,
 cat_artreference_generic.csv,60,artreference,generic,,,keep,,
@@ -38,7 +38,7 @@ cat_bodytype_generic.csv,36,bodytype,generic,,,keep,,
 cat_bodytype_generic_PG13.csv,49,bodytype,generic,pg13,pg13,keep,,renamed: collides with cat_bodytype_generic.csv; set action=merge to combine
 cat_bodytype_generic_full.csv,56,bodytype,generic,full,full,keep,,renamed: collides with cat_bodytype_generic.csv; set action=merge to combine
 cat_bodytype_scifi.csv,15,bodytype,scifi,,,keep,,
-cat_bodytype_ultra1.csv,49,bodytype,ultra1,,,keep,,
+cat_bodytype_ultra1.csv,49,bodytype,ultra,ultra1,,keep,,
 cat_camera_closeups.csv,20,camera,closeups,,,keep,,
 cat_camera_generic.csv,25,camera,generic,,,keep,,
 cat_camera_hdgraphics.csv,20,camera,hdgraphics,,,keep,,
@@ -50,7 +50,7 @@ cat_closeups_jewelry.csv,20,jewelry,closeups,,,keep,,
 cat_closeups_lighting.csv,20,lighting,closeups,,,keep,,
 cat_closeups_makeup.csv,20,makeup,closeups,,,keep,,
 cat_closeups_pose.csv,20,pose,closeups,,,keep,,
-cat_closeups_setups.csv,5,,closeups,setups,,keep,,needs slot
+cat_closeups_setups.csv,5,base,closeups,setups,,keep,,needs slot
 cat_closeups_skin.csv,20,skin,closeups,,,keep,,
 cat_clothing_goth.csv,12,outfit,goth,,,keep,,
 cat_clothing_goth_nsfw.csv,14,outfit,goth,nsfw,nsfw,keep,,renamed: collides with cat_clothing_goth.csv; set action=merge to combine
@@ -58,7 +58,7 @@ cat_courtesan _skin.csv,20,skin,courtesan,,,keep,,
 cat_courtesan_expression.csv,20,expression,courtesan,,,keep,,
 cat_courtesan_eyes.csv,20,eyes,courtesan,,,keep,,
 cat_courtesan_hair.csv,20,hair,courtesan,,,keep,,
-cat_courtesan_horror_FXdistortion.csv,20,,courtesan,horror-fxdistortion,,keep,,needs slot
+cat_courtesan_horror_FXdistortion.csv,20,visualfx,courtesan,horror-fxdistortion,,keep,,needs slot
 cat_courtesan_horror_expression.csv,20,expression,courtesan,horror,,keep,,
 cat_courtesan_horror_eyes.csv,20,eyes,courtesan,horror,,keep,,
 cat_courtesan_horror_hair.csv,20,hair,courtesan,horror,,keep,,
@@ -125,8 +125,8 @@ cat_outfit_generic_nsfw.csv,30,outfit,generic,nsfw,nsfw,keep,,renamed: collides 
 cat_outfit_nova.csv,26,outfit,nova,,,skip,cat_novaskyrift_outfit_obsidian.csv,
 cat_outfit_nova_obsidian.csv,26,outfit,nova,obsidian,,skip,cat_novaskyrift_outfit_obsidian.csv,
 cat_outfit_spacetime.csv,40,outfit,spacetime,,,keep,,
-cat_palette_earthsynthetic.csv,20,palette,earthsynthetic,,,keep,,
-cat_palette_glitchpastel.csv,20,palette,glitchpastel,,,keep,,
+cat_palette_earthsynthetic.csv,20,palette,abstract,earthsynthetic,,keep,,
+cat_palette_glitchpastel.csv,20,palette,abstract,glitchpastel,,keep,,
 cat_pose_generic.csv,50,pose,generic,,,keep,,
 cat_pose_goth.csv,17,pose,goth,,,keep,,
 cat_printmaking_effects.csv,25,,printmaking,effects,,skip,cat_abstract_printmaking_effects.csv,needs slot
@@ -136,7 +136,7 @@ cat_scene_fantasy.csv,15,scene,fantasy,,,keep,,
 cat_scene_horror.csv,15,scene,horror,,,keep,,
 cat_setting_Nova_og.csv,25,setting,nova,og,,skip,cat_novaskyrift_setting_og.csv,
 cat_setting_college.csv,20,setting,college,,,skip,cat_miami__settings.csv,
-cat_setting_cyber.csv,60,setting,cyber,,,keep,,
+cat_setting_cyber.csv,60,setting,cyberpunk,cyber,,keep,,
 cat_setting_darkretroscifi_nova.csv,30,setting,darkretroscifi,nova,,skip,cat_novaskyrift_setting_darkretroscifi_nova.csv,
 cat_setting_goth.csv,33,setting,goth,,,keep,,
 cat_setting_punk.csv,32,setting,punk,,,keep,,
@@ -144,10 +144,10 @@ cat_setting_spacetime.csv,40,setting,spacetime,,,keep,,
 cat_specialdetails_nova_obsidian.csv,26,details,nova,obsidian,,skip,cat_novaskyrift_specialdetails_obsidian.csv,
 cat_style_goth.csv,33,style,goth,,,keep,,
 cat_style_punk.csv,24,style,punk,,,keep,,
-cat_subject_biomechanicalscape.csv,20,subject,biomechanicalscape,,,keep,,
-cat_subject_geologicdreams.csv,20,subject,geologicdreams,,,keep,,
-cat_subject_psychogeography.csv,20,subject,psychogeography,,,keep,,
-cat_subject_retrofuture.csv,20,subject,retrofuture,,,keep,,
+cat_subject_biomechanicalscape.csv,20,subject,abstract,biomechanicalscape,,keep,,
+cat_subject_geologicdreams.csv,20,subject,abstract,geologicdreams,,keep,,
+cat_subject_psychogeography.csv,20,subject,abstract,psychogeography,,keep,,
+cat_subject_retrofuture.csv,20,subject,abstract,retrofuture,,keep,,
 cat_surface_hdgraphics.csv,20,surface,hdgraphics,,,keep,,
 cat_surface_retroglitch.csv,20,surface,retroglitch,,,keep,,
 cat_ultra_bodytype.csv,36,bodytype,ultra,,,skip,cat_bodytype_Nova_og.csv,
@@ -168,13 +168,13 @@ cat_vintage_70s_setting.csv,43,setting,vintage,70s,,keep,,
 cat_vintage_70s_style_suffix.csv,2,style,vintage,70s-suffix,,keep,,
 cat_vintage_fashion_camera.csv,25,camera,vintage,fashion,,keep,,
 cat_vintage_fashion_colors_aesthetics.csv,30,palette,vintage,fashion-aesthetics,,keep,,
-cat_vintage_fashion_film.csv,20,,vintage,fashion-film,,keep,,needs slot
+cat_vintage_fashion_film.csv,20,medium,vintage,fashion-film,,keep,,needs slot
 cat_vintage_fashion_hair_makeup.csv,20,hairmakeup,vintage,fashion,,keep,,
 cat_vintage_fashion_jewelry.csv,20,jewelry,vintage,fashion,,keep,,
 cat_vintage_fashion_lens_character.csv,20,lens,vintage,fashion-character,,keep,,
 cat_vintage_fashion_lighting_ratio.csv,20,lighting,vintage,fashion-ratio,,keep,,
 cat_vintage_fashion_outfit1.csv,20,outfit,vintage,fashion,,keep,,
-cat_vintage_fashion_scans_magazine.csv,20,,vintage,fashion-scans-magazine,,keep,,needs slot
+cat_vintage_fashion_scans_magazine.csv,20,texture,vintage,fashion-scans-magazine,,keep,,needs slot
 cat_vintage_fashion_texture.csv,20,texture,vintage,fashion,,keep,,
 cat_visualfx_Nova_og.csv,26,visualfx,nova,og,,skip,cat_novaskyrift_visualfx_og.csv,
 cat_visualfx_fantasy.csv,15,visualfx,fantasy,,,keep,,
@@ -631,64 +631,64 @@ xcards_aio_categories/9B_BDSM/Outfit/cat_outfit_rope.csv,20,outfit,xcards,rope,"
 xcards_aio_categories/9B_BDSM/Pose/cat_pose_bdstyle.csv,44,pose,xcards,9b-bdsm-pose-bdstyle,"xcards, nsfw",keep,,
 xcards_aio_categories/9B_BDSM/Pose/cat_pose_bondage.csv,131,pose,xcards,9b-bdsm-pose-bondage,"xcards, nsfw",keep,,
 xcards_aio_categories/9B_BDSM/Pose/cat_pose_simple.csv,46,pose,xcards,9b-bdsm-pose-simple,"xcards, nsfw",keep,,
-xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_angle.csv,8,,xcards,modifiers-fantasy-angle,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_artist.csv,66,,xcards,modifiers-fantasy-artist,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_effects.csv,10,,xcards,modifiers-fantasy-effects,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_angle.csv,8,camera,xcards,modifiers-fantasy-angle,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_artist.csv,66,artreference,xcards,modifiers-fantasy-artist,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_effects.csv,10,visualfx,xcards,modifiers-fantasy-effects,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_lighting.csv,18,lighting,xcards,modifiers-fantasy-lighting,xcards,keep,,
-xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_qtype.csv,5,,xcards,modifiers-fantasy-qtype,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_styles.csv,8,,xcards,modifiers-fantasy-styles,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Halloween/cat_halloween_directors.csv,22,,xcards,modifiers-halloween-directors,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Halloween/cat_halloween_effects.csv,23,,xcards,modifiers-halloween-effects,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_qtype.csv,5,quality,xcards,modifiers-fantasy-qtype,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Fantasy/cat_fantasy_styles.csv,8,style,xcards,modifiers-fantasy-styles,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Halloween/cat_halloween_directors.csv,22,artreference,xcards,modifiers-halloween-directors,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Halloween/cat_halloween_effects.csv,23,visualfx,xcards,modifiers-halloween-effects,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/Halloween/cat_halloween_lighting.csv,10,lighting,xcards,modifiers-halloween-lighting,xcards,keep,,
 xcards_aio_categories/Modifiers/Halloween/cat_halloween_mood.csv,22,mood,xcards,modifiers-halloween-mood,xcards,keep,,
-xcards_aio_categories/Modifiers/Halloween/cat_halloween_qtype.csv,6,,xcards,modifiers-halloween-qtype,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Halloween/cat_halloween_qtype.csv,6,quality,xcards,modifiers-halloween-qtype,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/Halloween/cat_halloween_style.csv,12,style,xcards,modifiers-halloween-style,xcards,keep,,
-xcards_aio_categories/Modifiers/Halloween/cat_halloween_visuals.csv,27,,xcards,modifiers-halloween-visuals,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Helpers/cat_helpers_angle.csv,49,,xcards,modifiers-helpers-angle,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Helpers/cat_helpers_artist.csv,144,,xcards,modifiers-helpers-artist,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Helpers/cat_helpers_artsy.csv,56,,xcards,modifiers-helpers-artsy,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Helpers/cat_helpers_begin.csv,12,,xcards,modifiers-helpers-begin,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Halloween/cat_halloween_visuals.csv,27,lighting,xcards,modifiers-halloween-visuals,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Helpers/cat_helpers_angle.csv,49,camera,xcards,modifiers-helpers-angle,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Helpers/cat_helpers_artist.csv,144,artreference,xcards,modifiers-helpers-artist,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Helpers/cat_helpers_artsy.csv,56,style,xcards,modifiers-helpers-artsy,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Helpers/cat_helpers_begin.csv,12,quality,xcards,modifiers-helpers-begin,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/Helpers/cat_helpers_colors.csv,29,palette,xcards,modifiers-helpers-colors,xcards,keep,,
-xcards_aio_categories/Modifiers/Helpers/cat_helpers_dark.csv,20,,xcards,modifiers-helpers-dark,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Helpers/cat_helpers_end.csv,51,,xcards,modifiers-helpers-end,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Helpers/cat_helpers_future.csv,27,,xcards,modifiers-helpers-future,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Helpers/cat_helpers_photo.csv,72,,xcards,modifiers-helpers-photo,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_aperture.csv,10,,xcards,modifiers-prophoto-aperture,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_artistprompt.csv,30,,xcards,modifiers-prophoto-artistprompt,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_artists.csv,223,,xcards,modifiers-prophoto-artists,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Helpers/cat_helpers_dark.csv,20,style,xcards,modifiers-helpers-dark,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Helpers/cat_helpers_end.csv,51,quality,xcards,modifiers-helpers-end,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Helpers/cat_helpers_future.csv,27,style,xcards,modifiers-helpers-future,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Helpers/cat_helpers_photo.csv,72,style,xcards,modifiers-helpers-photo,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_aperture.csv,10,lens,xcards,modifiers-prophoto-aperture,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_artistprompt.csv,30,artreference,xcards,modifiers-prophoto-artistprompt,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_artists.csv,223,artreference,xcards,modifiers-prophoto-artists,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_colors.csv,65,palette,xcards,modifiers-prophoto-colors,xcards,skip,xcards_aio_categories/5L_Locations/Enhancers/cat_enhancers_iridalcolors.csv,
 xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_details.csv,30,details,xcards,modifiers-prophoto-details,xcards,keep,,
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_filmcolor.csv,7,,xcards,modifiers-prophoto-filmcolor,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_iso.csv,13,,xcards,modifiers-prophoto-iso,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_lensfocus.csv,13,,xcards,modifiers-prophoto-lensfocus,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_filmcolor.csv,7,palette,xcards,modifiers-prophoto-filmcolor,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_iso.csv,13,camera,xcards,modifiers-prophoto-iso,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_lensfocus.csv,13,lens,xcards,modifiers-prophoto-lensfocus,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_lighting.csv,174,lighting,xcards,modifiers-prophoto-lighting,xcards,keep,,
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_negeffects.csv,32,,xcards,modifiers-prophoto-negeffects,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_phototerms.csv,37,,xcards,modifiers-prophoto-phototerms,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_poses.csv,29,,xcards,modifiers-prophoto-poses,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_series.csv,93,,xcards,modifiers-prophoto-series,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_technique.csv,33,,xcards,modifiers-prophoto-technique,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_angle.csv,8,,xcards,modifiers-scifi-angle,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_artists.csv,15,,xcards,modifiers-scifi-artists,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_negeffects.csv,32,,xcards,modifiers-prophoto-negeffects,xcards,skip,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_phototerms.csv,37,composition,xcards,modifiers-prophoto-phototerms,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_poses.csv,29,pose,xcards,modifiers-prophoto-poses,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_series.csv,93,camera,xcards,modifiers-prophoto-series,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_technique.csv,33,visualfx,xcards,modifiers-prophoto-technique,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_angle.csv,8,camera,xcards,modifiers-scifi-angle,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_artists.csv,15,artreference,xcards,modifiers-scifi-artists,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/SciFi/cat_scifi_camera.csv,11,camera,xcards,modifiers-scifi-camera,xcards,keep,,
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberall.csv,30,,xcards,modifiers-scifi-cyberall,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberbackdrop.csv,7,,xcards,modifiers-scifi-cyberbackdrop,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberlights.csv,5,,xcards,modifiers-scifi-cyberlights,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberloft.csv,6,,xcards,modifiers-scifi-cyberloft,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_cybermetal.csv,20,,xcards,modifiers-scifi-cybermetal,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberscape.csv,13,,xcards,modifiers-scifi-cyberscape,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberspace.csv,7,,xcards,modifiers-scifi-cyberspace,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberstudio.csv,17,,xcards,modifiers-scifi-cyberstudio,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_genre.csv,39,,xcards,modifiers-scifi-genre,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberall.csv,30,setting,xcards,modifiers-scifi-cyberall,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberbackdrop.csv,7,background,xcards,modifiers-scifi-cyberbackdrop,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberlights.csv,5,lighting,xcards,modifiers-scifi-cyberlights,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberloft.csv,6,setting,xcards,modifiers-scifi-cyberloft,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_cybermetal.csv,20,setting,xcards,modifiers-scifi-cybermetal,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberscape.csv,13,setting,xcards,modifiers-scifi-cyberscape,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberspace.csv,7,setting,xcards,modifiers-scifi-cyberspace,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_cyberstudio.csv,17,setting,xcards,modifiers-scifi-cyberstudio,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_genre.csv,39,style,xcards,modifiers-scifi-genre,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/SciFi/cat_scifi_lighting.csv,12,lighting,xcards,modifiers-scifi-lighting,xcards,keep,,
-xcards_aio_categories/Modifiers/SciFi/cat_scifi_qtype.csv,5,,xcards,modifiers-scifi-qtype,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/SciFi/cat_scifi_qtype.csv,5,quality,xcards,modifiers-scifi-qtype,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/SciFi/cat_scifi_style.csv,13,style,xcards,modifiers-scifi-style,xcards,keep,,
-xcards_aio_categories/Modifiers/Terms/cat_terms_creative.csv,186,,xcards,modifiers-terms-creative,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Terms/cat_terms_grungy.csv,69,,xcards,modifiers-terms-grungy,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Terms/cat_terms_creative.csv,186,,xcards,modifiers-terms-creative,xcards,skip,,needs slot
+xcards_aio_categories/Modifiers/Terms/cat_terms_grungy.csv,69,texture,xcards,modifiers-terms-grungy,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/Terms/cat_terms_upscale.csv,121,,xcards,modifiers-terms-upscale,xcards,skip,xcards_aio_categories/5L_Locations/Enhancers/cat_enhancers_upscale.csv,needs slot
-xcards_aio_categories/Modifiers/Vintage/cat_vintage_artist.csv,10,,xcards,modifiers-vintage-artist,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Vintage/cat_vintage_film.csv,9,,xcards,modifiers-vintage-film,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Vintage/cat_vintage_artist.csv,10,artreference,xcards,modifiers-vintage-artist,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Vintage/cat_vintage_film.csv,9,texture,xcards,modifiers-vintage-film,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/Vintage/cat_vintage_filmcolor.csv,7,,xcards,modifiers-vintage-filmcolor,xcards,skip,xcards_aio_categories/Modifiers/ProPhoto/cat_prophoto_filmcolor.csv,needs slot
-xcards_aio_categories/Modifiers/Vintage/cat_vintage_lighteffect.csv,6,,xcards,modifiers-vintage-lighteffect,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Vintage/cat_vintage_lighteffect.csv,6,visualfx,xcards,modifiers-vintage-lighteffect,xcards,keep,,needs slot
 xcards_aio_categories/Modifiers/Vintage/cat_vintage_lighting.csv,6,lighting,xcards,modifiers-vintage-lighting,xcards,keep,,
-xcards_aio_categories/Modifiers/Vintage/cat_vintage_retrolook.csv,12,,xcards,modifiers-vintage-retrolook,xcards,keep,,needs slot
-xcards_aio_categories/Modifiers/Vintage/cat_vintage_weighted.csv,7,,xcards,modifiers-vintage-weighted,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Vintage/cat_vintage_retrolook.csv,12,style,xcards,modifiers-vintage-retrolook,xcards,keep,,needs slot
+xcards_aio_categories/Modifiers/Vintage/cat_vintage_weighted.csv,7,quality,xcards,modifiers-vintage-weighted,xcards,keep,,needs slot
