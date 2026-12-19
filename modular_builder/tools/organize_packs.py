@@ -407,13 +407,6 @@ def apply(rows: list[ReviewRow], categories_dir: Path, packs_dir: Path, force: b
             groups.setdefault(_target(r), []).append(r)
     targets = {_pack_filename(*t) for t in groups}
 
-    if packs_dir.exists():
-        foreign = sorted(p.relative_to(packs_dir).as_posix() for p in packs_dir.rglob("*")
-                         if p.is_file() and p.relative_to(packs_dir) not in targets)
-        if foreign and not force:
-            raise SystemExit("packs/ holds files this review would delete (re-run with --force to "
-                             "delete them):\n  " + "\n  ".join(foreign))
-
     # Build next to packs/ and swap in at the end, so a failure leaves the old packs/ untouched.
     final_dir = packs_dir
     packs_dir = final_dir.with_name(final_dir.name + ".building")
@@ -422,6 +415,11 @@ def apply(rows: list[ReviewRow], categories_dir: Path, packs_dir: Path, force: b
     packs_dir.mkdir(parents=True)
     try:
         result = _write_packs(groups, categories_dir, packs_dir)
+        if final_dir.exists() and not force:
+            foreign = _files_that_would_lose_pieces(final_dir, packs_dir, targets)
+            if foreign:
+                raise SystemExit("packs/ holds files this review would delete, with pieces found nowhere in "
+                                 "the new packs (re-run with --force to delete them):\n  " + "\n  ".join(foreign))
     except BaseException:
         shutil.rmtree(packs_dir, ignore_errors=True)
         raise
@@ -429,6 +427,25 @@ def apply(rows: list[ReviewRow], categories_dir: Path, packs_dir: Path, force: b
         shutil.rmtree(final_dir)
     os.replace(packs_dir, final_dir)
     return result
+
+
+def _files_that_would_lose_pieces(old_dir: Path, new_dir: Path, targets: set) -> list[str]:
+    """Files in old_dir the new build drops whose pieces don't all reappear somewhere in new_dir.
+
+    A pack apply wrote earlier and the table has since moved (another slot, theme or variant) loses
+    nothing and may go; a hand-added file, or one with hand-added pieces, is protected.
+    """
+    kept: set[str] = set()
+    for f in new_dir.rglob("*.csv"):
+        kept.update(parse_pack_text(read_text(f))[0])
+    out = []
+    for f in sorted(old_dir.rglob("*")):
+        if not f.is_file() or f.relative_to(old_dir) in targets:
+            continue
+        pieces = parse_pack_text(read_text(f))[0] if f.suffix.lower() == ".csv" else ["<not a pack>"]
+        if not pieces or any(piece not in kept for piece in pieces):
+            out.append(f.relative_to(old_dir).as_posix())
+    return out
 
 
 def _write_packs(groups: dict, categories_dir: Path, packs_dir: Path) -> dict:

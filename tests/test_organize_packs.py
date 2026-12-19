@@ -391,3 +391,22 @@ def test_decide_cli_merge_slot_prints_rows(tmp_path, capsys):
     assert read_review(review)[0].slot == "visualfx"
     out = capsys.readouterr().out
     assert "slot-merge rows: 1" in out and "a.csv,visualfx,retroglitch,,,keep" in out
+
+
+def test_apply_moving_a_pack_to_another_slot_needs_no_force(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "cat_fx_retro.csv", "trail\nglow\n")
+    apply([_row("cat_fx_retro.csv", slot="fx", theme="retro")], cats, packs)
+    apply([_row("cat_fx_retro.csv", slot="visualfx", theme="retro")], cats, packs)
+    assert not (packs / "fx").exists()
+    assert (packs / "visualfx" / "retro.csv").is_file()
+
+
+def test_apply_still_refuses_a_stale_file_with_pieces_found_nowhere_else(tmp_path):
+    cats, packs = tmp_path / "categories", tmp_path / "packs"
+    _write(cats / "cat_fx_retro.csv", "trail\n")
+    apply([_row("cat_fx_retro.csv", slot="fx", theme="retro")], cats, packs)
+    _write(packs / "fx" / "retro.csv", "prompt_piece\ntrail\nhand-added piece\n")
+    with pytest.raises(SystemExit, match="fx/retro.csv"):
+        apply([_row("cat_fx_retro.csv", slot="visualfx", theme="retro")], cats, packs)
+    assert (packs / "fx" / "retro.csv").is_file()
