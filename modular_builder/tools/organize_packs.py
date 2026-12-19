@@ -2,7 +2,7 @@
 
     python modular_builder/tools/organize_packs.py propose   # writes tools/pack_review.csv
     (edit pack_review.csv in Excel: slot, theme, variant, tags, action)
-    python modular_builder/tools/organize_packs.py decide --decisions d.csv --merge old=new
+    python modular_builder/tools/organize_packs.py decide --decisions d.csv --merge old=new --merge-slot old=new
                                                              # or apply planner decisions to it
     python modular_builder/tools/organize_packs.py apply     # writes packs/
 
@@ -287,6 +287,7 @@ class MergeChange:
     old_variant: str
     row: ReviewRow
     note: str = ""
+    old_slot: str = ""
 
 
 def apply_decisions(rows: list[ReviewRow], decisions: list[dict]) -> list[ReviewRow]:
@@ -340,6 +341,50 @@ def merge_themes(rows: list[ReviewRow], mapping: dict[str, str]) -> list[MergeCh
             r.theme, r.variant = new[1], new[2]
             changes.append(change)
     return changes
+
+
+def merge_slots(rows: list[ReviewRow], mapping: dict[str, str]) -> list[MergeChange]:
+    """Move every keep/merge row of slot OLD to slot NEW (theme and variant unchanged).
+
+    On a clash with an existing keep row the old slot name is added to the variant
+    (setting/nova.og-scene); if that is taken too, the -2, -3 rule applies. Skip rows stay.
+    """
+    live = {r.slot for r in rows if r.action in ("keep", "merge")}
+    for old in mapping:
+        if old not in live:
+            raise SystemExit(f"unknown slot '{old}': no keep/merge row uses it")
+    taken = {_target(r): r.source for r in rows if r.action == "keep" and r.slot not in mapping}
+    moved: dict[tuple, tuple] = {}
+    changes = []
+    for r in rows:
+        if r.action != "keep" or r.slot not in mapping:
+            continue
+        old_target, new_slot = _target(r), mapping[r.slot]
+        change = MergeChange(r.source, r.theme, r.variant, r, old_slot=r.slot)
+        variant = r.variant
+        if (new_slot, r.theme, variant) in taken:
+            change.note = f"clash with {taken[(new_slot, r.theme, variant)]}"
+            variant = _dash_join([variant, r.slot])
+            if (new_slot, r.theme, variant) in taken:
+                variant = _unique_variant(new_slot, r.theme, variant, [], taken)
+            change.note += f"; renamed to {new_slot}/{r.theme}.{variant}"
+        r.slot, r.variant = new_slot, variant
+        taken[_target(r)] = r.source
+        moved[old_target] = _target(r)
+        changes.append(change)
+    for r in rows:
+        if r.action == "merge" and r.slot in mapping:
+            change = MergeChange(r.source, r.theme, r.variant, r, old_slot=r.slot)
+            r.slot, r.theme, r.variant = moved.get(_target(r), (mapping[r.slot], r.theme, r.variant))
+            changes.append(change)
+    return changes
+
+
+def _old_new(value: str) -> tuple[str, str]:
+    old, sep, new = value.partition("=")
+    if not sep or not old.strip() or not new.strip():
+        raise argparse.ArgumentTypeError(f"expected OLD=NEW, got {value!r}")
+    return old.strip(), new.strip()
 
 
 def _pack_filename(slot: str, theme: str, variant: str) -> Path:
@@ -427,8 +472,10 @@ def main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("decide", help="apply planner decisions and theme merges to the review table")
     d.add_argument("--review", type=Path, default=HERE / "pack_review.csv")
     d.add_argument("--decisions", type=Path, help="CSV: source,slot,theme,variant,tags,action")
-    d.add_argument("--merge", action="append", default=[], metavar="OLD=NEW",
+    d.add_argument("--merge", action="append", default=[], metavar="OLD=NEW", type=_old_new,
                    help="fold theme OLD into NEW (repeatable)")
+    d.add_argument("--merge-slot", action="append", default=[], metavar="OLD=NEW", type=_old_new,
+                   help="move every pack of slot OLD into slot NEW (repeatable)")
     args = ap.parse_args(argv)
 
     if args.cmd == "decide":
@@ -437,16 +484,23 @@ def main(argv: list[str] | None = None) -> int:
         if args.decisions:
             with open(args.decisions, encoding="utf-8-sig", newline="") as fh:
                 decided = apply_decisions(rows, list(csv.DictReader(fh)))
-        mapping = dict(m.split("=", 1) for m in args.merge)
-        changes = merge_themes(rows, mapping)
+        changes = merge_themes(rows, dict(args.merge))
+        try:
+            slot_changes = merge_slots(rows, dict(args.merge_slot)) if args.merge_slot else []
+        except SystemExit as exc:
+            print(exc, file=sys.stderr)
+            return 1
         write_review(rows, args.review)
-        print(f"decisions applied: {len(decided)}\ntheme-merge rows: {len(changes)}")
+        print(f"decisions applied: {len(decided)}\ntheme-merge rows: {len(changes)}\n"
+              f"slot-merge rows: {len(slot_changes)}")
+        changes += slot_changes
         out = csv.writer(sys.stdout, lineterminator="\n")
-        out.writerow(["source", "slot", "theme", "variant", "tags", "action", "old_theme", "old_variant", "note"])
+        out.writerow(["source", "slot", "theme", "variant", "tags", "action", "old_theme", "old_variant", "note",
+                      "old_slot"])
         for c in changes:
             r = c.row
             out.writerow([r.source, r.slot, r.theme, r.variant, ", ".join(r.tags), r.action,
-                          c.old_theme, c.old_variant, c.note])
+                          c.old_theme, c.old_variant, c.note, c.old_slot])
         return 0
 
     if args.cmd == "propose":

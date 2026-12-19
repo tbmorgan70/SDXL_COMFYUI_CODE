@@ -338,3 +338,56 @@ def test_apply_failure_midway_leaves_previous_packs_intact(tmp_path, monkeypatch
     monkeypatch.setattr(organize_packs, "parse_pack_text", real)
     assert sorted(p.relative_to(packs).as_posix() for p in packs.rglob("*.csv")) == before
     assert not list(tmp_path.glob("packs.*"))
+
+
+# --- Ship phase: slot merges ----------------------------------------------------------------------
+
+from organize_packs import merge_slots  # noqa: E402
+
+
+def test_merge_slots_moves_rows_to_new_slot():
+    rows = [_row("a.csv", slot="fx", theme="retroglitch"), _row("b.csv", slot="pose")]
+    changes = merge_slots(rows, {"fx": "visualfx"})
+    assert (rows[0].slot, rows[0].theme, rows[0].variant) == ("visualfx", "retroglitch", "")
+    assert [(c.source, c.old_slot, c.note) for c in changes] == [("a.csv", "fx", "")]
+    assert rows[1].slot == "pose"
+
+
+def test_merge_slots_clash_appends_old_slot_and_notes_it():
+    rows = [_row("s.csv", slot="setting", theme="nova", variant="og"),
+            _row("c.csv", slot="scene", theme="nova", variant="og")]
+    changes = merge_slots(rows, {"scene": "setting"})
+    assert (rows[1].slot, rows[1].variant) == ("setting", "og-scene")
+    assert "clash with s.csv" in changes[0].note
+
+
+def test_merge_slots_leaves_skip_rows_alone():
+    rows = [_row("k.csv", slot="fx", action="skip"), _row("a.csv", slot="fx", theme="x")]
+    merge_slots(rows, {"fx": "visualfx"})
+    assert rows[0].slot == "fx" and rows[1].slot == "visualfx"
+
+
+def test_merge_slots_unknown_slot_is_a_clear_error():
+    with pytest.raises(SystemExit, match="unknown slot 'nope'"):
+        merge_slots([_row("a.csv", slot="fx")], {"nope": "visualfx"})
+
+
+@pytest.mark.parametrize("flag", ["--merge-slot", "--merge"])
+def test_decide_flag_without_equals_is_a_clear_error(tmp_path, capsys, flag):
+    from organize_packs import main
+    review = tmp_path / "review.csv"
+    write_review([_row("a.csv", slot="fx")], review)
+    with pytest.raises(SystemExit) as exc:
+        main(["decide", "--review", str(review), flag, "fx"])
+    assert exc.value.code == 2
+    assert "OLD=NEW" in capsys.readouterr().err
+
+
+def test_decide_cli_merge_slot_prints_rows(tmp_path, capsys):
+    from organize_packs import main
+    review = tmp_path / "review.csv"
+    write_review([_row("a.csv", slot="fx", theme="retroglitch")], review)
+    assert main(["decide", "--review", str(review), "--merge-slot", "fx=visualfx"]) == 0
+    assert read_review(review)[0].slot == "visualfx"
+    out = capsys.readouterr().out
+    assert "slot-merge rows: 1" in out and "a.csv,visualfx,retroglitch,,,keep" in out
