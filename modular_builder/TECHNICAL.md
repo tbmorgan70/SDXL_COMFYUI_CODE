@@ -43,6 +43,9 @@ and swaps it in only when every kept piece is present, so a failed run leaves th
 (CSV `source,slot,theme,variant,tags,action`; empty tags keep the current tags) and folds old themes into new
 ones (new variant = old theme, plus `-<old variant>`), then prints every generated row. Used for 3.0:
 `tools/planner_decisions_3.0-apply.csv`.
+`--merge-slot OLD=NEW` moves every pack of a slot into another (on a clash the old slot name is added to the
+variant, e.g. `setting/nova.og-scene`). `apply` deletes a pack the table no longer produces only when all its
+pieces reappear in the new build; anything else (a hand-added file or piece) needs `--force`.
 
 **Errors:** save-batch refuses a batch with no lines (400) so it can never empty the prompt file; file errors
 come back as a JSON 500 with the reason; recipes are written to a temp file and swapped in.

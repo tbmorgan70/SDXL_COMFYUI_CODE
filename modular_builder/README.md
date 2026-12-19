@@ -24,6 +24,11 @@ Pieces live in `packs/<slot>/<theme>.csv` or `packs/<slot>/<theme>.<variant>.csv
 (e.g. `packs/outfit/nova.og.csv` is slot *outfit*, theme *nova*, variant *og*). One piece per line; an optional
 first line `prompt_piece`; an optional `# tags: nsfw, closeup` line. A new folder under `packs/` is a new slot.
 
+Slots today (37): accessories, action, age, artreference, atmosphere, background, base, bodytype, camera, composition, details, emotion, expression, eyes, footwear, hair, hairmakeup, jewelry, lens, lighting, makeup, markmaking, medium, mood, motif, outfit, palette, pose, quality, race, setting, skin, style, subject, texture, visualfx, weapon.
+Merged in 3.0: `fx` → `visualfx`, `vibe` → `mood`, `scene` → `setting` (the clash became
+`setting/nova.og-scene`), `surface` → `texture`. `atmosphere`, `background`, `markmaking` and `hair` / `makeup` /
+`hairmakeup` stay separate.
+
 `packs/` was built from the old `categories/` with `tools/organize_packs.py` (see TECHNICAL.md); your decisions
 are recorded in `tools/pack_review.csv`. The old page (`modular_prompt_builder.html`) and `categories/` are
 untouched and still work — everything below this section describes that legacy page.

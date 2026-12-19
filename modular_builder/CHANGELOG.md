@@ -26,6 +26,9 @@
   errors show their reason instead of "Failed to fetch"; recipes save atomically; a recipe whose pack was
   deleted no longer shows the old piece; changing the filter re-rolls rows whose piece it now hides;
   `apply` checks sources first and never leaves `packs/` half-built
+- Four overlapping slots merged (December 19): `fx` → `visualfx`, `vibe` → `mood`, `scene` → `setting`,
+  `surface` → `texture` — 37 slots (new `decide --merge-slot`); `apply` now deletes its own moved packs without
+  `--force` and still protects any file whose pieces would be lost
 
 ## Version 2.0 - Fully Customizable Edition
 

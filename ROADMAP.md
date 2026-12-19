@@ -35,11 +35,9 @@
     writes are already refused)
   - a recipe named `_last` is accepted but hidden and overwritten by autosave
   - outer quotes are stripped even from `"neon" sign and "rain"` (no real pack has this)
-  - `--merge` without `=` shows a traceback; `apply` prints totals, not per-source counts
+  - `apply` prints totals, not per-source counts
   - `http://127.0.0.1:<port>/` shows a folder listing instead of opening the v3 page
   - a row pinned to a pack the filter hides keeps drawing from it (by design; dimmed only)
-- [ ] **Slot overlap decision** (fx/visualfx, mood/vibe/atmosphere, hair/makeup/hairmakeup,
-  scene/setting/background, texture/surface/markmaking): see `docs/reports/Modular-Builder-3.0-Apply-Report.md` §E
 
 - [ ] **Try the Dataset Builder on a real style set** (Sirens_pinups_david_wright, pulp_motels) and grow
   `style_rules.txt`
