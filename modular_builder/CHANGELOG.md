@@ -19,6 +19,13 @@
 - Files without a `prompt_piece` header no longer lose their first piece (123 legacy files did)
 - Identical duplicate files (30) and an empty file dropped from the packs; misspelled names
   (`jewlery`, `hairakeup`, `pallette`, a space in a name) normalised
+- `packs/` built from the reviewed table (December 19): 660 packs, 27,320 pieces; 53 slot-less files given a
+  slot, two dropped (negative-prompt terms, vague terms), ten one-off themes folded into `abstract`,
+  `spacetime`, `cyberpunk` and `ultra` (new `decide` step)
+- From the final review: Save batch can no longer empty the prompt file when every slot is empty; file
+  errors show their reason instead of "Failed to fetch"; recipes save atomically; a recipe whose pack was
+  deleted no longer shows the old piece; changing the filter re-rolls rows whose piece it now hides;
+  `apply` checks sources first and never leaves `packs/` half-built
 
 ## Version 2.0 - Fully Customizable Edition
 

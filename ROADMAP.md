@@ -30,6 +30,16 @@
 - [ ] **Modular Builder 3.0 in real use**: build recipes, point Save batch at the ComfyUI prompt file
 - [ ] **Retire the legacy modular page** (`modular_prompt_builder.html`) and `modular_builder/categories/` once
   the v3 page is proven — `tools/pack_review.csv` records how every old file was mapped
+- [ ] Modular Builder small gaps (from the 3.0 final review, all minor):
+  - the server checks Origin but not Host (another site could read packs/recipes via DNS rebinding;
+    writes are already refused)
+  - a recipe named `_last` is accepted but hidden and overwritten by autosave
+  - outer quotes are stripped even from `"neon" sign and "rain"` (no real pack has this)
+  - `--merge` without `=` shows a traceback; `apply` prints totals, not per-source counts
+  - `http://127.0.0.1:<port>/` shows a folder listing instead of opening the v3 page
+  - a row pinned to a pack the filter hides keeps drawing from it (by design; dimmed only)
+- [ ] **Slot overlap decision** (fx/visualfx, mood/vibe/atmosphere, hair/makeup/hairmakeup,
+  scene/setting/background, texture/surface/markmaking): see `docs/reports/Modular-Builder-3.0-Apply-Report.md` §E
 
 - [ ] **Try the Dataset Builder on a real style set** (Sirens_pinups_david_wright, pulp_motels) and grow
   `style_rules.txt`

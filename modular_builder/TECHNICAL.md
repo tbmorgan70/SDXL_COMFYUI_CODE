@@ -37,7 +37,15 @@ guesses slot/theme/variant/tags, marks identical files and empty files `skip`, r
 `tools/pack_review.csv` (UTF-8 with BOM, opens in Excel). Edit `slot`, `theme`, `variant`, `tags`, `action`
 (`keep` / `skip` / `merge` — merge adds a file's pieces to the `keep` row with the same slot/theme/variant).
 `python tools/organize_packs.py apply` validates the table, rebuilds `packs/` (refuses if `packs/` holds files
-the table doesn't produce, unless `--force`) and fails if any kept piece is missing from the output.
+the table doesn't produce, unless `--force`), checks every source file exists, builds into `packs.building/`
+and swaps it in only when every kept piece is present, so a failed run leaves the old `packs/` untouched.
+`python tools/organize_packs.py decide --decisions <csv> --merge OLD=NEW ...` applies planner decisions
+(CSV `source,slot,theme,variant,tags,action`; empty tags keep the current tags) and folds old themes into new
+ones (new variant = old theme, plus `-<old variant>`), then prints every generated row. Used for 3.0:
+`tools/planner_decisions_3.0-apply.csv`.
+
+**Errors:** save-batch refuses a batch with no lines (400) so it can never empty the prompt file; file errors
+come back as a JSON 500 with the reason; recipes are written to a temp file and swapped in.
 
 **Tests:** `tests/test_packlib.py`, `tests/test_organize_packs.py`, `tests/test_builder_server.py`,
 `tests/test_builder_core_js.py` (skips without Node).

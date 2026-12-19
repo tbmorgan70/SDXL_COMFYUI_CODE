@@ -2,6 +2,8 @@
 
     python modular_builder/tools/organize_packs.py propose   # writes tools/pack_review.csv
     (edit pack_review.csv in Excel: slot, theme, variant, tags, action)
+    python modular_builder/tools/organize_packs.py decide --decisions d.csv --merge old=new
+                                                             # or apply planner decisions to it
     python modular_builder/tools/organize_packs.py apply     # writes packs/
 
 categories/ is only ever read.
