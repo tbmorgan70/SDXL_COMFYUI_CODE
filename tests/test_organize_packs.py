@@ -243,3 +243,70 @@ def test_roundtrip_propose_review_apply(tmp_path):
     result = apply(read_review(review), cats, packs)
     assert result["pieces_out"] == 3
     assert sorted(p.name for p in (packs / "outfit").iterdir()) == ["nova.csv", "nova.og.csv"]
+
+
+# --- Apply phase: planner decisions and theme merges ----------------------------------------------
+
+from organize_packs import apply_decisions, merge_themes  # noqa: E402
+
+
+def test_apply_decisions_updates_rows_and_keeps_tags_when_empty():
+    rows = [_row("a.csv", slot="", theme="abstract", variant="x", tags=["nsfw"]), _row("b.csv")]
+    changed = apply_decisions(rows, [{"source": "a.csv", "slot": "markmaking", "theme": "abstract",
+                                      "variant": "x", "tags": "", "action": "keep"}])
+    assert (rows[0].slot, rows[0].tags, rows[0].action) == ("markmaking", ["nsfw"], "keep")
+    assert [r.source for r in changed] == ["a.csv"]
+
+
+def test_apply_decisions_sets_tags_and_skip():
+    rows = [_row("a.csv", slot="")]
+    apply_decisions(rows, [{"source": "a.csv", "slot": "", "theme": "generic", "variant": "",
+                            "tags": "xcards, nsfw", "action": "skip"}])
+    assert (rows[0].action, rows[0].tags) == ("skip", ["xcards", "nsfw"])
+
+
+def test_apply_decisions_unknown_source_raises():
+    with pytest.raises(SystemExit):
+        apply_decisions([_row("a.csv")], [{"source": "nope.csv", "slot": "pose", "theme": "generic",
+                                           "variant": "", "tags": "", "action": "keep"}])
+
+
+def test_merge_themes_renames_theme_and_builds_variant():
+    rows = [_row("a.csv", slot="bodytype", theme="ultra1"),
+            _row("b.csv", slot="accessories", theme="space", variant="nsfw", tags=["nsfw"])]
+    generated = merge_themes(rows, {"ultra1": "ultra", "space": "spacetime"})
+    assert (rows[0].theme, rows[0].variant) == ("ultra", "ultra1")
+    assert (rows[1].theme, rows[1].variant) == ("spacetime", "space-nsfw")
+    assert [(g.source, g.note) for g in generated] == [("a.csv", ""), ("b.csv", "")]
+
+
+def test_merge_themes_leaves_xcards_and_skip_rows_alone():
+    rows = [_row("x.csv", slot="hair", theme="space", tags=["xcards"]),
+            _row("s.csv", slot="pose", theme="space", action="skip")]
+    assert merge_themes(rows, {"space": "spacetime"}) == []
+    assert rows[0].theme == "space" and rows[1].theme == "space"
+
+
+def test_merge_themes_resolves_clash_with_suffix_and_notes_it():
+    rows = [_row("a.csv", slot="outfit", theme="spacetime", variant="space"),
+            _row("b.csv", slot="outfit", theme="space")]
+    generated = merge_themes(rows, {"space": "spacetime"})
+    assert (rows[1].theme, rows[1].variant) == ("spacetime", "space-2")
+    assert "clash" in generated[0].note and "a.csv" in generated[0].note
+
+
+def test_decide_cli_updates_review_and_prints_generated_rows(tmp_path, capsys):
+    from organize_packs import main
+    review = tmp_path / "review.csv"
+    write_review([_row("a.csv", slot="", theme="abstract", variant="x"),
+                  _row("b.csv", slot="hair", theme="ultra1")], review)
+    decisions = tmp_path / "decisions.csv"
+    decisions.write_text("source,slot,theme,variant,tags,action\na.csv,markmaking,abstract,x,,keep\n",
+                         encoding="utf-8")
+    assert main(["decide", "--review", str(review), "--decisions", str(decisions),
+                 "--merge", "ultra1=ultra"]) == 0
+    rows = {r.source: r for r in read_review(review)}
+    assert rows["a.csv"].slot == "markmaking"
+    assert (rows["b.csv"].theme, rows["b.csv"].variant) == ("ultra", "ultra1")
+    out = capsys.readouterr().out
+    assert "b.csv,hair,ultra,ultra1,,keep" in out and "decisions applied: 1" in out

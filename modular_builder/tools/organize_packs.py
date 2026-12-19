@@ -151,6 +151,17 @@ def _has_header(text: str) -> bool:
     return True
 
 
+def _unique_variant(slot: str, theme: str, variant: str, tags: list[str], taken) -> str:
+    """Clash rule: try the tag words as the variant first, then -2, -3, ..."""
+    by_tag = _dash_join([variant] + tags) if tags else ""
+    if by_tag and (slot, theme, by_tag) not in taken:
+        return by_tag
+    n = 2
+    while (slot, theme, f"{variant}-{n}" if variant else str(n)) in taken:
+        n += 1
+    return f"{variant}-{n}" if variant else str(n)
+
+
 def propose(categories_dir: Path) -> list[ReviewRow]:
     categories_dir = Path(categories_dir)
     rows: list[ReviewRow] = []
@@ -170,14 +181,7 @@ def propose(categories_dir: Path) -> list[ReviewRow]:
             if slot:
                 target = (slot, theme, variant)
                 if target in targets:
-                    by_tag = _dash_join([variant] + tags) if tags else ""
-                    if by_tag and (slot, theme, by_tag) not in targets:
-                        row.variant = by_tag
-                    else:
-                        n = 2
-                        while (slot, theme, f"{variant}-{n}" if variant else str(n)) in targets:
-                            n += 1
-                        row.variant = f"{variant}-{n}" if variant else str(n)
+                    row.variant = _unique_variant(slot, theme, variant, tags, targets)
                     row.note = f"renamed: collides with {targets[target]}; set action=merge to combine"
                     target = (slot, theme, row.variant)
                 targets[target] = rel
@@ -273,6 +277,68 @@ def validate(rows: list[ReviewRow]) -> list[str]:
     return errors
 
 
+@dataclass
+class MergeChange:
+    source: str
+    old_theme: str
+    old_variant: str
+    row: ReviewRow
+    note: str = ""
+
+
+def apply_decisions(rows: list[ReviewRow], decisions: list[dict]) -> list[ReviewRow]:
+    """Set slot/theme/variant/action (and tags, when given) on the rows the planner decided."""
+    by_source = {r.source: r for r in rows}
+    changed = []
+    for d in decisions:
+        d = {k.strip(): (v or "").strip() for k, v in d.items() if k}
+        row = by_source.get(d.get("source", ""))
+        if row is None:
+            raise SystemExit(f"decision for unknown source: {d.get('source')!r}")
+        row.slot, row.theme, row.variant = d.get("slot", ""), d.get("theme", ""), d.get("variant", "")
+        row.action = d.get("action", "").lower()
+        if d.get("tags"):
+            row.tags = [t.strip().lower() for t in d["tags"].split(",") if t.strip()]
+        changed.append(row)
+    return changed
+
+
+def merge_themes(rows: list[ReviewRow], mapping: dict[str, str]) -> list[MergeChange]:
+    """Fold old themes into new ones: new variant = old theme [+ '-' + old variant].
+
+    xcards rows and skip rows are left alone. A clash with an existing keep row uses the
+    same clash rule as propose (tag words, then -2, -3) and is noted on the change.
+    """
+    def eligible(r):
+        return (r.action in ("keep", "merge") and r.theme in mapping
+                and r.theme != "xcards" and "xcards" not in r.tags)
+
+    taken = {_target(r): r.source for r in rows if r.action == "keep" and not eligible(r)}
+    moved: dict[tuple, tuple] = {}
+    changes = []
+    for r in rows:
+        if not eligible(r) or r.action != "keep":
+            continue
+        old = _target(r)
+        theme, variant = mapping[r.theme], _dash_join([r.theme, r.variant])
+        change = MergeChange(r.source, r.theme, r.variant, r)
+        if (r.slot, theme, variant) in taken:
+            change.note = f"clash with {taken[(r.slot, theme, variant)]}"
+            variant = _unique_variant(r.slot, theme, variant, r.tags, taken)
+            change.note += f"; renamed to {theme}.{variant}"
+        r.theme, r.variant = theme, variant
+        taken[_target(r)] = r.source
+        moved[old] = _target(r)
+        changes.append(change)
+    for r in rows:
+        if eligible(r) and r.action == "merge":
+            change = MergeChange(r.source, r.theme, r.variant, r)
+            new = moved.get(_target(r), (r.slot, mapping[r.theme], _dash_join([r.theme, r.variant])))
+            r.theme, r.variant = new[1], new[2]
+            changes.append(change)
+    return changes
+
+
 def _pack_filename(slot: str, theme: str, variant: str) -> Path:
     return Path(slot) / (f"{theme}.{variant}.csv" if variant else f"{theme}.csv")
 
@@ -336,7 +402,30 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--categories", type=Path, default=BUILDER / "categories")
     a.add_argument("--packs", type=Path, default=BUILDER / "packs")
     a.add_argument("--force", action="store_true")
+    d = sub.add_parser("decide", help="apply planner decisions and theme merges to the review table")
+    d.add_argument("--review", type=Path, default=HERE / "pack_review.csv")
+    d.add_argument("--decisions", type=Path, help="CSV: source,slot,theme,variant,tags,action")
+    d.add_argument("--merge", action="append", default=[], metavar="OLD=NEW",
+                   help="fold theme OLD into NEW (repeatable)")
     args = ap.parse_args(argv)
+
+    if args.cmd == "decide":
+        rows = read_review(args.review)
+        decided = []
+        if args.decisions:
+            with open(args.decisions, encoding="utf-8-sig", newline="") as fh:
+                decided = apply_decisions(rows, list(csv.DictReader(fh)))
+        mapping = dict(m.split("=", 1) for m in args.merge)
+        changes = merge_themes(rows, mapping)
+        write_review(rows, args.review)
+        print(f"decisions applied: {len(decided)}\ntheme-merge rows: {len(changes)}")
+        out = csv.writer(sys.stdout, lineterminator="\n")
+        out.writerow(["source", "slot", "theme", "variant", "tags", "action", "old_theme", "old_variant", "note"])
+        for c in changes:
+            r = c.row
+            out.writerow([r.source, r.slot, r.theme, r.variant, ", ".join(r.tags), r.action,
+                          c.old_theme, c.old_variant, c.note])
+        return 0
 
     if args.cmd == "propose":
         rows = propose(args.categories)
