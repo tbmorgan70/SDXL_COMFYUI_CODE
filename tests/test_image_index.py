@@ -338,3 +338,25 @@ def test_old_db_gains_caption_tables(tmp_path):
     idx = ImageIndex(db)
     idx.put_caption("p", "m", "t", "x")
     assert idx.get_caption("p", "m", "t") == "x"
+
+
+def test_tags_for_returns_only_tagged_pixels(tmp_path):
+    idx = ImageIndex(tmp_path / "i.db")
+    idx.put_tags("p1", "wd", [("1girl", 0.98), ("hat", 0.41)])
+    idx.put_tags("p2", "wd", [])
+    idx.put_tags("p3", "other", [("hat", 0.5)])
+    assert idx.tags_for(["p1", "p2", "p3", "p4"], "wd") == {"p1": [("1girl", 0.98), ("hat", 0.41)],
+                                                           "p2": []}
+
+
+def test_tags_for_can_read_just_some_tags(tmp_path):
+    idx = ImageIndex(tmp_path / "i.db")
+    idx.put_tags("p1", "wd", [("1girl", 0.98), ("hat", 0.41)])
+    idx.put_tags("p2", "wd", [("1girl", 0.98)])
+    assert idx.tags_for(["p1", "p2"], "wd", only=["hat", "scarf"]) == {"p1": [("hat", 0.41)], "p2": []}
+
+
+def test_tags_for_handles_more_pixels_than_sqlite_variables(tmp_path):
+    idx = ImageIndex(tmp_path / "i.db")
+    idx.put_tags("p39999", "wd", [("hat", 0.5)])
+    assert idx.tags_for([f"p{i}" for i in range(40_000)], "wd") == {"p39999": [("hat", 0.5)]}

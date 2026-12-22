@@ -6,10 +6,12 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "sorter")))
 
+from PIL import Image  # noqa: E402
+
 from core.captioner import WD_DIR, wd_present  # noqa: E402
-from core.image_index import ImageRow  # noqa: E402
+from core.image_index import ImageIndex, ImageRow  # noqa: E402
 from sorters.tag_sorter import (  # noqa: E402
-    GROUPS, UNSURE, assign, eligible_rows, folder_counts,
+    GROUPS, TAG_MODEL, UNSURE, assign, eligible_rows, folder_counts, tag_missing,
 )
 
 
@@ -106,3 +108,112 @@ def test_source_inside_output_is_still_sorted():
 def test_a_source_that_is_itself_earlier_output_is_sorted():
     path = r"C:\x\tag_sorted\Unsure\a.png"
     assert kept([path], r"C:\x\tag_sorted\Unsure", r"C:\out") == [path]
+
+
+# ---------------------------------------------------------------- tagging
+
+class FakeTagger:
+    def __init__(self, on_gpu=True, fail=()):
+        self.on_gpu, self.fail, self.calls, self.closed = on_gpu, fail, 0, False
+
+    def tags(self, img):
+        self.calls += 1
+        if self.calls in self.fail:
+            raise RuntimeError("model choked")
+        return [("full body", 0.2)]
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def index(tmp_path):
+    idx = ImageIndex(tmp_path / "idx.db")
+    yield idx
+    idx.close()
+
+
+def picture(folder, name, color, size=(40, 60)):
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    Image.new("RGB", size, color).save(path)
+    return path
+
+
+def scan(index, folder):
+    index.scan([str(folder)], workers=1)
+    return sorted(index.rows([str(folder)]), key=lambda r: r.path)
+
+
+@pytest.fixture
+def five(index, tmp_path):
+    for i in range(5):
+        picture(tmp_path / "lib", f"{i}.png", (i * 40, 0, 0))
+    return scan(index, tmp_path / "lib")
+
+
+def test_identical_pictures_are_tagged_once(index, tmp_path):
+    picture(tmp_path / "lib", "a.png", "red")
+    picture(tmp_path / "lib", "b.png", "red")
+    tagger = FakeTagger()
+    stats = tag_missing(index, scan(index, tmp_path / "lib"), lambda: tagger)
+    assert (tagger.calls, stats.tagged, stats.cached) == (1, 1, 0)
+
+
+def test_cached_pictures_do_not_load_the_model(index, five):
+    tag_missing(index, five, FakeTagger)
+
+    def no_model():
+        raise AssertionError("model loaded")
+    stats = tag_missing(index, five, no_model)
+    assert (stats.cached, stats.tagged, stats.on_gpu) == (5, 0, None)
+
+
+def test_a_picture_with_no_tags_found_is_not_tagged_again(index, five):
+    class Nothing(FakeTagger):
+        def tags(self, img):
+            return []
+    tag_missing(index, five, Nothing)
+    assert tag_missing(index, five, FakeTagger).cached == 5
+
+
+def test_one_bad_picture_does_not_stop_the_run(index, five):
+    os.remove(five[0].path)
+    stats = tag_missing(index, five, lambda: FakeTagger(fail=(1,)))
+    assert [p for p, _why in stats.failed] == [five[0].path, five[1].path]
+    assert "model choked" in stats.failed[1][1]
+    assert stats.tagged == 3
+    assert len(index.tags_for([r.pixel_sha256 for r in five], TAG_MODEL)) == 3
+
+
+def test_stop_keeps_finished_tags_and_a_rerun_continues(index, five):
+    seen = []
+    first = tag_missing(index, five, FakeTagger, progress=lambda d, t, n: seen.append((d, t)),
+                        cancel=lambda: len(seen) >= 2)
+    assert first.cancelled and first.tagged == 2 and seen == [(1, 5), (2, 5)]
+    again = tag_missing(index, five, FakeTagger)
+    assert (again.cached, again.tagged, again.cancelled) == (2, 3, False)
+
+
+def test_model_is_closed_after_success_stop_and_error(index, five):
+    done, stopped, broken = FakeTagger(), FakeTagger(), FakeTagger()
+
+    def explode(_done, _total, _name):
+        raise RuntimeError("window went away")
+    tag_missing(index, five[:1], lambda: done)
+    tag_missing(index, five[1:], lambda: stopped, cancel=lambda: stopped.calls >= 1)
+    with pytest.raises(RuntimeError):
+        tag_missing(index, five[2:], lambda: broken, progress=explode)
+    assert (done.closed, stopped.closed, broken.closed) == (True, True, True)
+
+
+def test_reports_which_processor_it_runs_on_once(index, five):
+    heard = []
+    stats = tag_missing(index, five, lambda: FakeTagger(on_gpu=False), on_loaded=heard.append)
+    assert heard == [False] and stats.on_gpu is False
+
+
+def test_dataset_builder_tags_are_untouched(index, five):
+    index.put_tags(five[0].pixel_sha256, "wd-eva02-large-v3@0.35", [("hat", 0.8)])
+    assert tag_missing(index, five, FakeTagger).tagged == 5
+    assert index.get_tags(five[0].pixel_sha256, "wd-eva02-large-v3@0.35") == [("hat", 0.8)]

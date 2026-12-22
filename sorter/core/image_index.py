@@ -528,6 +528,30 @@ class ImageIndex:
                 "SELECT tag, score FROM tags WHERE pixel_sha256=? AND model=? ORDER BY pos",
                 (pixel, model))]
 
+    def tags_for(self, pixels: Iterable[str], model: str, only: Optional[Iterable[str]] = None
+                 ) -> Dict[str, List[Tuple[str, Optional[float]]]]:
+        """Tags of many pictures at once. Pictures never tagged are absent; tagged with
+        nothing found is []. `only` limits which tags are read."""
+        wanted, names = list(dict.fromkeys(pixels)), list(only) if only is not None else None
+        found: Dict[str, List[Tuple[str, Optional[float]]]] = {}
+        for start in range(0, len(wanted), 500):        # SQLite caps the variables per query
+            chunk = wanted[start:start + 500]
+            marks = ",".join("?" * len(chunk))
+            sql = f"SELECT pixel_sha256, tag, score FROM tags WHERE model=? AND pixel_sha256 IN ({marks})"
+            args = [model, *chunk]
+            if names is not None:
+                sql += f" AND tag IN ({','.join('?' * len(names))})"
+                args += names
+            with self._lock:
+                for (pixel,) in self._conn.execute(
+                        "SELECT pixel_sha256 FROM captions WHERE model=? AND task='tags' "
+                        f"AND pixel_sha256 IN ({marks})", [model, *chunk]):
+                    found[pixel] = []
+                for pixel, tag, score in self._conn.execute(sql + " ORDER BY pos", args):
+                    if pixel in found:
+                        found[pixel].append((tag, score))
+        return found
+
     def put_tags(self, pixel: str, model: str, tags: List[Tuple[str, Optional[float]]]) -> None:
         with self._lock:
             with self._conn:

@@ -7,18 +7,20 @@ gui.py and the preview in tag_preview_window.py.
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from core.image_index import ImageRow
-from sorters.dataset_builder import SMALL_MP
+from core.captioner import WD_DIR, WDTagger, wd_cache_name
+from core.image_index import ImageIndex, ImageRow
+from sorters.dataset_builder import SMALL_MP, prepare_image
 
 # Tags are stored from this score up, so the preview's Certainty can go that
 # low without running the model again
 STORE_THRESHOLD = 0.15
 CERTAINTY_MAX = 0.60
 CERTAINTY_DEFAULT = 0.35
+TAG_MODEL = wd_cache_name(STORE_THRESHOLD)      # the index's cache key for these tags
 
 UNSURE = "Unsure"
 DEFAULT_OUTPUT_NAME = "tag_sorted"
@@ -153,3 +155,57 @@ def folder_counts(assignments: List[Assignment], group: SortGroup) -> List[Tuple
         counts[a.folder] = counts.get(a.folder, 0) + 1
     order = [name for name, _tags in group.folders] + [UNSURE]
     return [(name, counts[name]) for name in order if name in counts]
+
+
+# ----------------------------------------------------------------------
+# Tagging
+# ----------------------------------------------------------------------
+
+@dataclass
+class TagStats:
+    """Counts are pictures: identical copies share one set of tags."""
+    cached: int = 0
+    tagged: int = 0
+    failed: List[Tuple[str, str]] = field(default_factory=list)     # (path, reason)
+    cancelled: bool = False
+    on_gpu: Optional[bool] = None                                   # None: the model wasn't needed
+
+
+def default_tagger() -> WDTagger:
+    """Loads weights: call on a worker thread."""
+    return WDTagger(WD_DIR, STORE_THRESHOLD)
+
+
+def tag_missing(index: ImageIndex, rows: List[ImageRow],
+                tagger_factory: Callable[[], Any] = default_tagger,
+                progress: Optional[Callable[[int, int, str], None]] = None,
+                cancel: Optional[Callable[[], bool]] = None,
+                on_loaded: Optional[Callable[[bool], None]] = None) -> TagStats:
+    """Tag every picture that has no stored tags yet. Each result is stored as it
+    finishes, so a stopped run carries on where it left off."""
+    pictures = {r.pixel_sha256: r for r in reversed(rows)}      # first row of each picture
+    known = index.tags_for(pictures, TAG_MODEL, only=())
+    todo = [r for r in rows if r.pixel_sha256 not in known and pictures[r.pixel_sha256] is r]
+    stats = TagStats(cached=len(known))
+    if not todo:
+        return stats
+    tagger = tagger_factory()
+    try:
+        stats.on_gpu = tagger.on_gpu
+        if on_loaded:
+            on_loaded(tagger.on_gpu)
+        for done, row in enumerate(todo, 1):
+            if cancel and cancel():
+                stats.cancelled = True
+                break
+            try:
+                index.put_tags(row.pixel_sha256, TAG_MODEL,
+                               tagger.tags(prepare_image(Path(row.path))))
+                stats.tagged += 1
+            except Exception as e:
+                stats.failed.append((row.path, str(e) or type(e).__name__))
+            if progress:
+                progress(done, len(todo), os.path.basename(row.path))
+    finally:
+        tagger.close()
+    return stats
