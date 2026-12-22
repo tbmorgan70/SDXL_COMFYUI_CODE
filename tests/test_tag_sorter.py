@@ -355,3 +355,102 @@ def test_nothing_moves_when_the_log_cannot_be_written(index, five, tmp_path):
     with pytest.raises(OSError):
         write_sort([Assignment(r, "Full Body", "", None) for r in five], str(tmp_path / "out"), move=True)
     assert all(os.path.exists(r.path) for r in five)
+
+
+# ---------------------------------------------------------------- review findings
+
+def junction(link, target):
+    import _winapi
+    _winapi.CreateJunction(str(target), str(link))
+    return link
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions are a Windows feature")
+def test_earlier_output_is_recognised_through_a_junction(index, tmp_path):
+    lib = tmp_path / "a_library_with_quite_a_long_name"
+    for sub in ("", "tag_sorted/Full Body", "picked/Full Body"):
+        picture(lib / sub, "x.png", "red")
+    link = junction(tmp_path / "l", lib)
+    rows = scan(index, link)
+    assert len(rows) == 3
+    assert [r.path for r in eligible_rows(rows, str(link), str(link / "picked"))] == [str(lib / "x.png")]
+
+
+def refuse_rename(*a, **k):
+    raise OSError("different drive")
+
+
+def test_a_read_only_file_on_another_drive_does_not_stop_the_run(index, five, tmp_path, monkeypatch):
+    monkeypatch.setattr("core.file_operations.shutil.os.rename", refuse_rename)
+    os.chmod(five[1].path, 0o444)
+    try:
+        result = write_sort([Assignment(r, "Full Body", "", None) for r in five], str(tmp_path / "out"), move=True)
+        assert [p for p, _why in result.failed] == [five[1].path] and result.done == {"Full Body": 4}
+        assert os.path.exists(five[1].path)
+        assert not (tmp_path / "out" / "Full Body" / os.path.basename(five[1].path)).exists()
+    finally:
+        os.chmod(five[1].path, 0o666)
+
+
+def test_a_partial_copy_that_cannot_be_removed_is_named(index, five, tmp_path, monkeypatch):
+    def half(src, dst, **k):
+        with open(dst, "wb") as f:
+            f.write(b"half")
+        raise OSError("disk went away")
+
+    def held(self, *a, **k):
+        raise PermissionError("in use")
+    monkeypatch.setattr("core.file_operations.shutil.copy2", half)
+    monkeypatch.setattr("sorters.tag_sorter.Path.unlink", held)
+    result = write_sort([Assignment(r, "Full Body", "", None) for r in five[:2]], str(tmp_path / "out"), move=False)
+    assert len(result.failed) == 2
+    assert "disk went away" in result.failed[0][1] and "incomplete copy" in result.failed[0][1]
+    assert str(tmp_path / "out" / "Full Body") in result.failed[0][1]
+
+
+def test_an_error_midway_still_returns_what_was_done(index, five, tmp_path):
+    def progress(done, _total, _name):
+        if done == 2:
+            raise OSError("no space for the log")
+    result = write_sort([Assignment(r, "Full Body", "", None) for r in five], str(tmp_path / "out"),
+                        move=True, progress=progress)
+    assert "no space for the log" in result.error
+    assert result.moved_paths == [r.path for r in five[:2]] and result.done == {"Full Body": 2}
+    assert [os.path.exists(r.path) for r in five] == [False, False, True, True, True]
+
+
+def test_a_txt_that_cannot_travel_is_a_warning(index, tmp_path, monkeypatch):
+    src = picture(tmp_path / "lib", "a.png", "red")
+    src.with_suffix(".txt").write_text("notes")
+    import shutil
+    real = shutil.move
+
+    def move(a, b, *rest, **k):
+        if str(a).endswith(".txt"):
+            raise PermissionError("notes are open")
+        return real(a, b, *rest, **k)
+    monkeypatch.setattr("core.file_operations.shutil.move", move)
+    result = write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=True)
+    assert result.done == {"Full Body": 1} and result.failed == []
+    assert result.warnings[0][0] == str(src) and "notes are open" in result.warnings[0][1]
+
+
+def test_copying_again_brings_a_txt_that_was_missing(index, tmp_path):
+    src = picture(tmp_path / "lib", "a.png", "red")
+    write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=False)
+    src.with_suffix(".txt").write_text("notes")
+    assert write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=False).already_there == 1
+    copied = tmp_path / "out" / "Full Body" / "a.txt"
+    assert copied.read_text() == "notes"
+    copied.write_text("edited by hand")
+    write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=False)
+    assert copied.read_text() == "edited by hand"
+
+
+@pytest.mark.parametrize("move", [False, True])
+def test_a_file_already_in_its_folder_stays_put(index, tmp_path, move):
+    src = picture(tmp_path / "out" / "Full Body", "a.png", "red")
+    src.with_suffix(".txt").write_text("notes")
+    result = write_sort(put(index, src.parent), str(tmp_path / "out"), move=move)
+    assert result.already_there == 1 and result.moved_paths == []
+    assert tree(src.parent) == ["a.png", "a.txt"]

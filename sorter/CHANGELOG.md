@@ -21,6 +21,9 @@ All notable changes to the Sorter project will be documented in this file.
 
 ### 🔧 Changed
 
+- **Manual Sort (Triage) moves a picture's `.txt` with it.** Before, the `.txt` stayed behind. When two pictures
+  share one `.txt`, it leaves with the last of them.
+- Closing Sorter while Sort by Tag is writing finishes the current file first, so no cut-off picture is left.
 - The WD tagger uses the GPU when it runs on its own. Before, it only did so when PromptGen had loaded first,
   and otherwise fell back to the CPU without saying so. A CPU run is now reported in the log.
 

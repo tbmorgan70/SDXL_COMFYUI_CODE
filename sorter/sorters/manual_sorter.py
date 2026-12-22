@@ -7,6 +7,7 @@ The UI lives in gui.py (TriageWindow); this module is UI-free.
 """
 
 import shutil
+from collections import Counter
 from pathlib import Path
 
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'}
@@ -75,8 +76,8 @@ class ManualSorter:
     # ------------------------------------------------------------------
 
     def execute(self, progress_callback=None, dest_root=None):
-        """Move assigned images into bucket subfolders under dest_root
-        (or self.dest_root, or source_dir when neither is set).
+        """Move assigned images, each with its same-name .txt, into bucket subfolders
+        under dest_root (or self.dest_root, or source_dir when neither is set).
 
         Unassigned images are left in place. Returns stats dict.
         """
@@ -85,6 +86,8 @@ class ManualSorter:
         errors = []
         items = list(self.assignments.items())
         total = len(items)
+        # a.png and a.jpg share a.txt: it only leaves with the last of them
+        sharing = Counter(p.with_suffix("") for p in self.images if p.exists())
 
         self._log(f"Manual sort: moving {total} images into {len(self.buckets)} buckets")
 
@@ -95,15 +98,18 @@ class ManualSorter:
                 dest_dir = root / bucket
                 dest_dir.mkdir(parents=True, exist_ok=True)
                 dest = dest_dir / src.name
-                # Avoid clobbering existing files with the same name
-                if dest.exists():
-                    stem, suffix = src.stem, src.suffix
-                    n = 1
-                    while dest.exists():
-                        dest = dest_dir / f"{stem}_{n}{suffix}"
-                        n += 1
+                # Avoid clobbering existing files with the same name, the .txt included
+                n = 1
+                while dest.exists() or dest.with_suffix(".txt").exists():
+                    dest = dest_dir / f"{src.stem}_{n}{src.suffix}"
+                    n += 1
                 shutil.move(str(src), str(dest))
                 stats[bucket] += 1
+                sharing[src.with_suffix("")] -= 1
+                txt = src.with_suffix(".txt")
+                if txt.exists():
+                    take = shutil.copy2 if sharing[src.with_suffix("")] > 0 else shutil.move
+                    take(str(txt), str(dest.with_suffix(".txt")))
             except Exception as e:
                 errors.append(f"{src.name}: {e}")
                 self._log(f"  ✗ Failed to move {src.name}: {e}")

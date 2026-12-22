@@ -31,6 +31,13 @@
 
 - [ ] **Try Sort by Tag on a real folder** and note which groups file well. On 200 random library pictures at 35%
   certainty, Unsure got 160 for Framing, 115 for Pose, 112 for Setting, 87 for Hair Color and 38 for Medium
+- [ ] Sort by Tag small gaps (from the 3.11 review):
+  - copying again to a nearly full drive can be refused: files stored as `x_2.png` count as new in the space check
+  - every failed file gets its own log line, by name only, so a drive that drops out mid-run could freeze the
+    window for a while
+  - `a.png` and `a.jpg` sharing `a.txt`: on Move the first one takes it (Triage handles this)
+  - Cancel is ignored while a folder that is already indexed is being checked
+  - the no-room message says "Nothing was copied" for a move too
 - [ ] Sort by Tag slice 2 ([spec](docs/superpowers/specs/2026-12-22-sort-by-tag-design.md)): your own rules
   ("these tags → this folder") and two-level sorts (Setting inside Medium)
 - [ ] Sort by Tag slice 3: light and tone (dark, bright, high contrast, soft) measured from the pixels

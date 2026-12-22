@@ -130,6 +130,11 @@ class TagPreviewWindow(ctk.CTkToplevel):
     def busy(self) -> bool:
         return self._busy
 
+    def stop(self) -> None:
+        """Stop after the current file."""
+        self._stop.set()
+        self._status("Finishing the current file…")
+
     def on_slider(self, value: float) -> None:
         self.certainty_label.configure(text=f"{value:.0%}")
         if self._slider_job is not None:
@@ -206,11 +211,14 @@ class TagPreviewWindow(ctk.CTkToplevel):
             text += f", {result.already_there:,} already there"
         if result.failed:
             text += f", {len(result.failed):,} failed (see the log)"
-        if result.cancelled:
+        if result.warnings:
+            n = len(result.warnings)
+            text += f", {n:,} .txt file{'' if n == 1 else 's'} not {'moved' if self.move else 'copied'} (see the log)"
+        if result.cancelled or result.error:
             text = f"Stopped. {text}"
         self._status(text)
         self.log_fn(f"🏷️ Sort by Tag ({self.group.name}): {text} → {self.output}")
-        for path, reason in result.failed:
+        for path, reason in result.failed + result.warnings:
             self.log_fn(f"  ⚠ {Path(path).name}: {reason}")
         if result.moved_paths:
             self.index.drop(result.moved_paths)
@@ -220,6 +228,9 @@ class TagPreviewWindow(ctk.CTkToplevel):
         if result.done.get(UNSURE):
             self.triage_btn.pack(side="right", padx=8)
         self._update_buttons()
+        if result.error:
+            self.log_fn(f"⚠ Sort by Tag stopped early: {result.error}")
+            messagebox.showerror("Sort by Tag", f"The sort stopped early:\n{result.error}\n\n{text}", parent=self)
 
     def _fail(self, error: Exception) -> None:
         self._busy = False
@@ -357,8 +368,7 @@ class TagPreviewWindow(ctk.CTkToplevel):
 
     def _on_close(self) -> None:
         if self._busy:
-            self._stop.set()
-            self._status("Finishing the current file…")
+            self.stop()
             self.after(200, self._on_close)
             return
         self.destroy()

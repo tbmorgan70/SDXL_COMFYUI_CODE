@@ -10,6 +10,7 @@ import csv
 import hashlib
 import os
 import shutil
+import stat
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -121,7 +122,8 @@ def _parts(path: str) -> Tuple[str, ...]:
 def eligible_rows(rows: List[ImageRow], source: str, output: str) -> List[ImageRow]:
     """Rows to sort: everything but what an earlier sort already put in the
     output folder (or in any tag_sorted folder) inside the source."""
-    src, out = _parts(source), _parts(output)
+    # The index stores real paths, so follow junctions and mapped drives here too
+    src, out = _parts(os.path.realpath(source)), _parts(os.path.realpath(output))
     output_inside = len(out) > len(src) and out[:len(src)] == src
 
     def keep(row: ImageRow) -> bool:
@@ -235,8 +237,10 @@ class SortResult:
     done: Dict[str, int] = field(default_factory=dict)              # folder -> files written
     already_there: int = 0
     failed: List[Tuple[str, str]] = field(default_factory=list)     # (path, reason)
+    warnings: List[Tuple[str, str]] = field(default_factory=list)   # done, but its .txt wasn't
     moved_paths: List[str] = field(default_factory=list)
     cancelled: bool = False
+    error: str = ""                                                 # what ended the run early
 
 
 class _LastError:
@@ -262,12 +266,15 @@ def _sha256(path: Path) -> str:
 
 def _target(row: ImageRow, folder: Path, reuse: bool) -> Tuple[Path, bool]:
     """(where the file goes, whether this very file is already there). A name is only
-    free when both the image's and its .txt's are. `reuse` False: always a new name."""
+    free when both the image's and its .txt's are. `reuse` False: an identical copy
+    doesn't count, only the file itself."""
     source = Path(row.path)
     n = 1
     while True:
         target = folder / (source.name if n == 1 else f"{source.stem}_{n}{source.suffix}")
         if target.exists():
+            if os.path.samefile(source, target):
+                return target, True
             if reuse and target.stat().st_size == row.size and _sha256(target) == row.file_sha256:
                 return target, True
         elif not target.with_suffix(".txt").exists():
@@ -301,8 +308,9 @@ def write_sort(assignments: List[Assignment], output: str, move: bool,
                progress: Optional[Callable[[int, int, str], None]] = None,
                cancel: Optional[Callable[[], bool]] = None, logger=None) -> SortResult:
     """Copy or move each file into output/<folder>, never overwriting. Raises before
-    touching anything when there isn't room or the log can't be opened."""
-    out = Path(os.path.abspath(output))
+    touching anything when there isn't room or the log can't be opened; once files are
+    being written it always returns, with `error` set if something ended the run."""
+    out = Path(os.path.realpath(output))
     _check_space(assignments, out, move)
     out.mkdir(parents=True, exist_ok=True)
     log_path, result, errors = out / LOG_NAME, SortResult(), _LastError(logger)
@@ -313,15 +321,40 @@ def write_sort(assignments: List[Assignment], output: str, move: bool,
         log = csv.writer(f)
         if fresh:
             log.writerow(LOG_COLUMNS)
-        for done, a in enumerate(assignments, 1):
-            if cancel and cancel():
-                result.cancelled = True
-                break
-            _write_one(a, out / a.folder, move, handler, errors, log, result)
             f.flush()
-            if progress:
-                progress(done, len(assignments), os.path.basename(a.row.path))
+        try:
+            for done, a in enumerate(assignments, 1):
+                if cancel and cancel():
+                    result.cancelled = True
+                    break
+                _write_one(a, out / a.folder, move, handler, errors, log, result)
+                f.flush()
+                if progress:
+                    progress(done, len(assignments), os.path.basename(a.row.path))
+        except Exception as e:          # e.g. the log can't grow on a full disk
+            result.error = str(e) or type(e).__name__
+            try:
+                f.close()               # may fail again on what is still unwritten
+            except OSError:
+                pass
     return result
+
+
+def _remove_partial(target: Path) -> str:
+    """Delete an incomplete copy; "" or a note about the copy that had to stay."""
+    try:
+        os.chmod(target, stat.S_IWRITE)     # a copy of a read-only file is read-only too
+        target.unlink()
+        return ""
+    except OSError:
+        return f" (an incomplete copy was left at {target})"
+
+
+def _add_missing_txt(source: str, target: Path) -> None:
+    """An earlier copy may lack the .txt; an existing one is left alone."""
+    txt, copied = Path(source).with_suffix(".txt"), target.with_suffix(".txt")
+    if txt.exists() and not copied.exists():
+        shutil.copy2(txt, copied)
 
 
 def _write_one(a: Assignment, folder: Path, move: bool, handler, errors: _LastError, log,
@@ -334,16 +367,23 @@ def _write_one(a: Assignment, folder: Path, move: bool, handler, errors: _LastEr
         target, already = _target(a.row, folder, reuse=not move)
         if already:
             result.already_there += 1
+            try:
+                _add_missing_txt(source, target)
+            except OSError as e:
+                result.warnings.append((source, f"its .txt couldn't be copied: {e}"))
             return
         ok, _files = handler.move_image_with_metadata(source, str(target), move)
         if not ok:
             raise OSError(errors.reason or "couldn't be written")
     except Exception as e:
-        result.failed.append((source, str(e) or type(e).__name__))
+        reason = str(e) or type(e).__name__
         # The name was free before, so whatever is there now is a partial copy
         if target is not None and target.exists() and os.path.exists(source):
-            target.unlink()
+            reason += _remove_partial(target)
+        result.failed.append((source, reason))
         return
+    if errors.reason:                       # the picture made it, its .txt didn't
+        result.warnings.append((source, errors.reason))
     result.done[a.folder] = result.done.get(a.folder, 0) + 1
     if move:
         result.moved_paths.append(source)

@@ -1780,8 +1780,15 @@ class SorterGUI(ctk.CTk):
 
     def _on_app_close(self) -> None:
         """Closing Sorter stops a running duplicate scan instead of leaving its
-        worker processes running hidden until the scan would have finished."""
+        worker processes running hidden until the scan would have finished. A sort
+        that is writing finishes its current file first: no cut-off pictures."""
         self._app_closing = True
+        writing = [w for w in self.winfo_children() if isinstance(w, TagPreviewWindow) and w.busy()]
+        if writing:
+            for window in writing:
+                window.stop()
+            self.after(200, self._on_app_close)
+            return
         self.destroy()
 
     def _dup_add_folder(self) -> None:
@@ -3109,7 +3116,7 @@ class SorterGUI(ctk.CTk):
             return
         source = os.path.abspath(self.source_dir)
         output = os.path.abspath(self._output_root(self.tag_out_entry) or os.path.join(source, TAG_OUTPUT_NAME))
-        if os.path.normcase(output) == os.path.normcase(source):
+        if os.path.normcase(os.path.realpath(output)) == os.path.normcase(os.path.realpath(source)):
             messagebox.showerror(title, "The output folder can't be the source folder itself. "
                                         "Leave it blank or choose another one.")
             return

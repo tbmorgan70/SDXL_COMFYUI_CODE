@@ -222,3 +222,39 @@ win = windows("TriageWindow")[0]
 assert win.sorter.buckets == ["Full Body", "Close-up", "Trash"]
 assert win.sorter.dest_root == out and len(win.sorter.images) == 1
 """, tmp_path)
+
+
+def test_the_same_folder_through_a_junction_is_refused(tmp_path):
+    run_app("""
+import _winapi
+_winapi.CreateJunction(str(pics), str(tmp / "link"))
+app.mode_var.set("Sort by Tag"); app._switch_mode()
+app.source_dir = str(tmp / "link")
+app.tag_out_entry.insert(0, str(pics))
+app.run_operation()
+assert "output" in shown[0].lower(), shown
+""", tmp_path)
+
+
+def test_closing_sorter_finishes_the_current_file_first(tmp_path):
+    run_app("""
+import shutil
+import core.file_operations as fo
+real, state = shutil.copy2, []
+def slow(src, dst, **k):
+    state.append("started")
+    time.sleep(1.5)
+    real(src, dst)
+    state.append("finished")
+fo.shutil.copy2 = slow
+go("Shape")
+previews()[0].start(confirm=False)
+pump(until=lambda: state)
+destroyed = []
+really = app.destroy
+app.destroy = lambda: (destroyed.append(list(state)), app.quit())
+app._on_app_close()
+pump(until=lambda: destroyed)
+app.destroy = really
+assert destroyed == [["started", "finished"]], destroyed     # the current file, and no more
+""", tmp_path)

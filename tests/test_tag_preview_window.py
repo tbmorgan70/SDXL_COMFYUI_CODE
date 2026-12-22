@@ -15,7 +15,7 @@ from PIL import Image  # noqa: E402
 
 import tag_preview_window  # noqa: E402
 from core.image_index import ImageIndex  # noqa: E402
-from sorters.tag_sorter import GROUPS, UNSURE, NotEnoughSpace  # noqa: E402
+from sorters.tag_sorter import GROUPS, UNSURE, NotEnoughSpace, SortResult  # noqa: E402
 from tag_preview_window import TagPreviewWindow  # noqa: E402
 
 # file name -> its tags. At 35%: Close-up 1, Full Body 2, Unsure 2 (one of them untagged)
@@ -248,3 +248,26 @@ def test_closing_while_writing_stops_and_waits(root, make, monkeypatch):
     released.set()
     assert pump(root, lambda: not w.winfo_exists())
     assert stopped == [True]
+
+
+def test_an_error_midway_says_what_was_done(root, lib, make, monkeypatch):
+    shown = []
+    monkeypatch.setattr(tag_preview_window.messagebox, "showerror", lambda t, m, **k: shown.append(m))
+
+    def partly(assignments, output, move, **k):
+        first = assignments[0]
+        return SortResult(done={first.folder: 1}, moved_paths=[first.row.path], error="disk is full")
+    monkeypatch.setattr(tag_preview_window, "write_sort", partly)
+    w = make(move=True)
+    run(root, w)
+    assert "disk is full" in shown[0] and "Moved 1 image" in shown[0]
+    assert len(w.rows) == 4 and len(lib.index.rows([str(lib.folder)])) == 4
+
+
+def test_left_behind_txt_files_are_mentioned(root, make, monkeypatch):
+    monkeypatch.setattr(tag_preview_window, "write_sort", lambda a, o, m, **k: SortResult(
+        done={"Full Body": 2}, warnings=[(a[0].row.path, "notes are open")]))
+    w = make()
+    run(root, w)
+    assert "1 .txt file not copied" in w.status_label.cget("text")
+    assert any("notes are open" in line for line in w.logs)
