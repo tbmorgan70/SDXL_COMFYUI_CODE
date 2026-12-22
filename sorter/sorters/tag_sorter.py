@@ -6,12 +6,17 @@ is tagged once and later sorts need no model. UI-free; the form lives in
 gui.py and the preview in tag_preview_window.py.
 """
 
+import csv
+import hashlib
 import os
+import shutil
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core.captioner import WD_DIR, WDTagger, wd_cache_name
+from core.file_operations import FileOperationsHandler
 from core.image_index import ImageIndex, ImageRow
 from sorters.dataset_builder import SMALL_MP, prepare_image
 
@@ -24,6 +29,7 @@ TAG_MODEL = wd_cache_name(STORE_THRESHOLD)      # the index's cache key for thes
 
 UNSURE = "Unsure"
 DEFAULT_OUTPUT_NAME = "tag_sorted"
+LOG_NAME = "tag_sort_log.csv"
 
 LARGE_MP = 2.0
 SQUARE_TOLERANCE = 1.05
@@ -209,3 +215,137 @@ def tag_missing(index: ImageIndex, rows: List[ImageRow],
     finally:
         tagger.close()
     return stats
+
+
+# ----------------------------------------------------------------------
+# Writing
+# ----------------------------------------------------------------------
+
+LOG_COLUMNS = ("time", "action", "source", "destination", "folder", "tag", "score")
+
+
+class NotEnoughSpace(Exception):
+    def __init__(self, needed: int, free: int):
+        super().__init__(f"needs {needed / 1e9:.1f} GB, {free / 1e9:.1f} GB free")
+        self.needed, self.free = needed, free
+
+
+@dataclass
+class SortResult:
+    done: Dict[str, int] = field(default_factory=dict)              # folder -> files written
+    already_there: int = 0
+    failed: List[Tuple[str, str]] = field(default_factory=list)     # (path, reason)
+    moved_paths: List[str] = field(default_factory=list)
+    cancelled: bool = False
+
+
+class _LastError:
+    """FileOperationsHandler only logs why a file failed; this keeps the reason."""
+
+    def __init__(self, logger):
+        self.logger, self.reason = logger, ""
+
+    def log_info(self, message, *a):
+        if self.logger:
+            self.logger.log_info(message, *a)
+
+    def log_error(self, message, *a):
+        self.reason = str(message)
+        if self.logger:
+            self.logger.log_error(message, *a)
+
+
+def _sha256(path: Path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _target(row: ImageRow, folder: Path, reuse: bool) -> Tuple[Path, bool]:
+    """(where the file goes, whether this very file is already there). A name is only
+    free when both the image's and its .txt's are. `reuse` False: always a new name."""
+    source = Path(row.path)
+    n = 1
+    while True:
+        target = folder / (source.name if n == 1 else f"{source.stem}_{n}{source.suffix}")
+        if target.exists():
+            if reuse and target.stat().st_size == row.size and _sha256(target) == row.file_sha256:
+                return target, True
+        elif not target.with_suffix(".txt").exists():
+            return target, False
+        n += 1
+
+
+def _check_space(assignments: List[Assignment], output: Path, move: bool) -> None:
+    """Only files that need new room count: not a move within one drive, nor a copy
+    that looks like it was made by an earlier run."""
+    drive = os.path.splitdrive(output)[0].lower()
+    needed = 0
+    for a in assignments:
+        if move and os.path.splitdrive(a.row.path)[0].lower() == drive:
+            continue
+        there = output / a.folder / os.path.basename(a.row.path)
+        if not move and there.exists() and there.stat().st_size == a.row.size:
+            continue
+        needed += a.row.size
+    if not needed:
+        return
+    existing = output
+    while not existing.exists() and existing != existing.parent:
+        existing = existing.parent
+    free = shutil.disk_usage(existing).free
+    if needed > free:
+        raise NotEnoughSpace(needed, free)
+
+
+def write_sort(assignments: List[Assignment], output: str, move: bool,
+               progress: Optional[Callable[[int, int, str], None]] = None,
+               cancel: Optional[Callable[[], bool]] = None, logger=None) -> SortResult:
+    """Copy or move each file into output/<folder>, never overwriting. Raises before
+    touching anything when there isn't room or the log can't be opened."""
+    out = Path(os.path.abspath(output))
+    _check_space(assignments, out, move)
+    out.mkdir(parents=True, exist_ok=True)
+    log_path, result, errors = out / LOG_NAME, SortResult(), _LastError(logger)
+    handler = FileOperationsHandler(errors)
+    fresh = not log_path.exists()
+    # The BOM (first write only) lets Excel read non-English names
+    with open(log_path, "a", newline="", encoding="utf-8-sig" if fresh else "utf-8") as f:
+        log = csv.writer(f)
+        if fresh:
+            log.writerow(LOG_COLUMNS)
+        for done, a in enumerate(assignments, 1):
+            if cancel and cancel():
+                result.cancelled = True
+                break
+            _write_one(a, out / a.folder, move, handler, errors, log, result)
+            f.flush()
+            if progress:
+                progress(done, len(assignments), os.path.basename(a.row.path))
+    return result
+
+
+def _write_one(a: Assignment, folder: Path, move: bool, handler, errors: _LastError, log,
+               result: SortResult) -> None:
+    source, target = a.row.path, None
+    errors.reason = ""
+    try:
+        if not os.path.exists(source):
+            raise OSError("the file is no longer there")
+        target, already = _target(a.row, folder, reuse=not move)
+        if already:
+            result.already_there += 1
+            return
+        ok, _files = handler.move_image_with_metadata(source, str(target), move)
+        if not ok:
+            raise OSError(errors.reason or "couldn't be written")
+    except Exception as e:
+        result.failed.append((source, str(e) or type(e).__name__))
+        # The name was free before, so whatever is there now is a partial copy
+        if target is not None and target.exists() and os.path.exists(source):
+            target.unlink()
+        return
+    result.done[a.folder] = result.done.get(a.folder, 0) + 1
+    if move:
+        result.moved_paths.append(source)
+    log.writerow((datetime.now().isoformat(timespec="seconds"), "moved" if move else "copied", source,
+                  str(target), a.folder, a.tag, "" if a.score is None else round(a.score, 3)))

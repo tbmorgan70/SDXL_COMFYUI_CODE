@@ -1,6 +1,7 @@
 import csv
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,7 +12,8 @@ from PIL import Image  # noqa: E402
 from core.captioner import WD_DIR, wd_present  # noqa: E402
 from core.image_index import ImageIndex, ImageRow  # noqa: E402
 from sorters.tag_sorter import (  # noqa: E402
-    GROUPS, TAG_MODEL, UNSURE, assign, eligible_rows, folder_counts, tag_missing,
+    GROUPS, LOG_NAME, TAG_MODEL, UNSURE, Assignment, NotEnoughSpace, assign, eligible_rows,
+    folder_counts, tag_missing, write_sort,
 )
 
 
@@ -217,3 +219,139 @@ def test_dataset_builder_tags_are_untouched(index, five):
     index.put_tags(five[0].pixel_sha256, "wd-eva02-large-v3@0.35", [("hat", 0.8)])
     assert tag_missing(index, five, FakeTagger).tagged == 5
     assert index.get_tags(five[0].pixel_sha256, "wd-eva02-large-v3@0.35") == [("hat", 0.8)]
+
+
+# ---------------------------------------------------------------- writing
+
+def put(index, folder, folder_name="Full Body"):
+    """Scan `folder` and send everything in it to one output folder."""
+    return [Assignment(r, folder_name, "full body", 0.52) for r in scan(index, folder)]
+
+
+def tree(folder):
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+
+
+def test_copy_keeps_sources_and_brings_the_txt(index, tmp_path):
+    src = picture(tmp_path / "lib", "a.png", "red")
+    src.with_suffix(".txt").write_text("notes")
+    result = write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=False)
+    assert result.done == {"Full Body": 1} and result.moved_paths == []
+    assert tree(tmp_path / "out") == ["Full Body/a.png", "Full Body/a.txt", LOG_NAME]
+    assert src.exists() and src.with_suffix(".txt").exists()
+
+
+def test_move_removes_sources_and_lists_moved_paths(index, tmp_path):
+    src = picture(tmp_path / "lib", "a.png", "red")
+    result = write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=True)
+    assert result.moved_paths == [str(src)] and not src.exists()
+    assert (tmp_path / "out" / "Full Body" / "a.png").exists()
+
+
+@pytest.fixture
+def twins(tmp_path):
+    """Two different pictures that share a file name, each with its own notes."""
+    for sub, color in (("a", "red"), ("b", "blue")):
+        picture(tmp_path / "lib" / sub, "x.png", color).with_suffix(".txt").write_text(color)
+    return tmp_path / "lib"
+
+
+@pytest.mark.parametrize("move", [False, True])
+def test_same_name_different_picture_keeps_both(index, tmp_path, twins, move):
+    write_sort(put(index, twins), str(tmp_path / "out"), move=move)
+    out = tmp_path / "out" / "Full Body"
+    assert tree(out) == ["x.png", "x.txt", "x_2.png", "x_2.txt"]
+    for name, color in (("x", (255, 0, 0)), ("x_2", (0, 0, 255))):
+        with Image.open(out / f"{name}.png") as img:
+            assert img.getpixel((0, 0)) == color
+    assert [(out / f"{n}.txt").read_text() for n in ("x", "x_2")] == ["red", "blue"]
+
+
+def test_a_lone_txt_in_the_output_is_not_overwritten(index, tmp_path):
+    out = tmp_path / "out" / "Full Body"
+    out.mkdir(parents=True)
+    (out / "a.txt").write_text("mine")
+    picture(tmp_path / "lib", "a.png", "red").with_suffix(".txt").write_text("theirs")
+    write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=False)
+    assert tree(out) == ["a.txt", "a_2.png", "a_2.txt"] and (out / "a.txt").read_text() == "mine"
+
+
+def test_copying_again_adds_nothing(index, tmp_path, twins):
+    out = str(tmp_path / "out")
+    write_sort(put(index, twins), out, move=False)
+    before = tree(tmp_path / "out")
+    again = write_sort(put(index, twins), out, move=False)
+    assert again.already_there == 2 and again.done == {}
+    assert tree(tmp_path / "out") == before
+
+
+def test_moving_an_identical_file_keeps_both(index, tmp_path):
+    picture(tmp_path / "lib" / "a", "x.png", "red")
+    picture(tmp_path / "lib" / "b", "x.png", "red")
+    result = write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=True)
+    assert result.already_there == 0
+    assert tree(tmp_path / "out" / "Full Body") == ["x.png", "x_2.png"]
+
+
+def test_a_vanished_file_is_reported_and_the_rest_continue(index, five, tmp_path):
+    plan = [Assignment(r, "Full Body", "full body", 0.5) for r in five]
+    os.remove(five[1].path)
+    result = write_sort(plan, str(tmp_path / "out"), move=False)
+    assert [p for p, _why in result.failed] == [five[1].path] and result.failed[0][1]
+    assert result.done == {"Full Body": 4}
+
+
+def test_a_failed_copy_leaves_no_half_file(index, five, tmp_path, monkeypatch):
+    def half(src, dst, **k):
+        with open(dst, "wb") as f:
+            f.write(b"half")
+        raise OSError("disk went away")
+    monkeypatch.setattr("core.file_operations.shutil.copy2", half)
+    result = write_sort([Assignment(five[0], "Full Body", "", None)], str(tmp_path / "out"), move=False)
+    assert "disk went away" in result.failed[0][1]
+    assert tree(tmp_path / "out") == [LOG_NAME] and os.path.exists(five[0].path)
+
+
+def test_copy_refuses_when_it_will_not_fit(index, five, tmp_path, monkeypatch):
+    plan = [Assignment(r, "Full Body", "", None) for r in five]
+    monkeypatch.setattr("sorters.tag_sorter.shutil.disk_usage", lambda p: SimpleNamespace(free=10))
+    with pytest.raises(NotEnoughSpace) as e:
+        write_sort(plan, str(tmp_path / "out"), move=False)
+    assert (e.value.needed, e.value.free) == (sum(r.size for r in five), 10)
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_repeat_copy_on_a_full_disk_is_fine(index, five, tmp_path, monkeypatch):
+    plan = [Assignment(r, "Full Body", "", None) for r in five]
+    write_sort(plan, str(tmp_path / "out"), move=False)
+    monkeypatch.setattr("sorters.tag_sorter.shutil.disk_usage", lambda p: SimpleNamespace(free=10))
+    assert write_sort(plan, str(tmp_path / "out"), move=False).already_there == 5
+
+
+def test_stop_leaves_the_rest_in_place(index, five, tmp_path):
+    seen = []
+    result = write_sort([Assignment(r, "Full Body", "", None) for r in five], str(tmp_path / "out"),
+                        move=True, progress=lambda d, t, n: seen.append((d, t)),
+                        cancel=lambda: len(seen) >= 2)
+    assert result.cancelled and seen == [(1, 5), (2, 5)]
+    assert [os.path.exists(r.path) for r in five] == [False, False, True, True, True]
+
+
+def test_log_lists_every_file_across_runs(index, tmp_path):
+    src = picture(tmp_path / "lib", "a.png", "red")
+    write_sort(put(index, tmp_path / "lib"), str(tmp_path / "out"), move=False)
+    write_sort(put(index, tmp_path / "lib", "Portrait"), str(tmp_path / "out"), move=True)
+    with open(tmp_path / "out" / LOG_NAME, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert list(rows[0]) == ["time", "action", "source", "destination", "folder", "tag", "score"]
+    assert [(r["action"], r["folder"]) for r in rows] == [("copied", "Full Body"), ("moved", "Portrait")]
+    assert rows[1]["source"] == str(src)
+    assert rows[1]["destination"] == str(tmp_path / "out" / "Portrait" / "a.png")
+    assert (rows[0]["tag"], rows[0]["score"]) == ("full body", "0.52")
+
+
+def test_nothing_moves_when_the_log_cannot_be_written(index, five, tmp_path):
+    (tmp_path / "out" / LOG_NAME).mkdir(parents=True)       # stands in for "open in Excel"
+    with pytest.raises(OSError):
+        write_sort([Assignment(r, "Full Body", "", None) for r in five], str(tmp_path / "out"), move=True)
+    assert all(os.path.exists(r.path) for r in five)

@@ -62,6 +62,7 @@ class FileOperationsHandler:
             Tuple of (success: bool, moved_files: List[str])
         """
         moved_files = []
+        operation = "MOVED" if move_files else "COPIED"
         
         try:
             # Ensure destination directory exists
@@ -71,10 +72,8 @@ class FileOperationsHandler:
             # Move/copy the main image file
             if move_files:
                 shutil.move(source_image_path, dest_image_path)
-                operation = "MOVED"
             else:
                 shutil.copy2(source_image_path, dest_image_path)
-                operation = "COPIED"
             
             moved_files.append(f"{operation}: {source_image_path} -> {dest_image_path}")
             
@@ -110,7 +109,7 @@ class FileOperationsHandler:
             
         except Exception as e:
             if self.logger:
-                self.logger.log_error(f"Failed to {operation.lower()} image {source_image_path}: {e}")
+                self.logger.log_error(f"Failed to {'move' if move_files else 'copy'} image {source_image_path}: {e}")
             return False, []
     
     def batch_move_with_metadata(
