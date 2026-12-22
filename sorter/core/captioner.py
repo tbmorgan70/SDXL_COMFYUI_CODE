@@ -118,6 +118,12 @@ class WDTagger:
     name = "wd-eva02-large-v3"
 
     def __init__(self, model_dir: Path, threshold: float = 0.35):
+        # torch ships the CUDA and cuDNN DLLs onnxruntime needs. Without them on the
+        # DLL path the session quietly falls back to the CPU, many times slower.
+        try:
+            import torch  # noqa: F401
+        except (ImportError, OSError):
+            pass
         import onnxruntime as ort
 
         model_dir = Path(model_dir)
@@ -126,6 +132,7 @@ class WDTagger:
         self.session = ort.InferenceSession(
             str(model_dir / "model.onnx"),
             providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+        self.on_gpu = "CUDAExecutionProvider" in self.session.get_providers()
         inp = self.session.get_inputs()[0]
         self._input_name = inp.name
         self.size = int(inp.shape[1])

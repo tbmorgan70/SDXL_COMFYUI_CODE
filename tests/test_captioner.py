@@ -88,6 +88,65 @@ def test_wd_cache_key_includes_the_threshold():
     assert model_names(DatasetSettings(name="x", output_root="x"))[1] == PromptGen.name
 
 
+@pytest.fixture
+def fake_wd(tmp_path, monkeypatch):
+    """A model folder plus a stand-in onnxruntime; .providers is what the session ends up
+    with, .imports records the import order, .broken makes importing that name fail."""
+    import builtins
+    from types import SimpleNamespace
+
+    (tmp_path / "selected_tags.csv").write_text("name,category\n1girl,0\n", encoding="utf-8")
+    state = SimpleNamespace(dir=tmp_path, imports=[], broken=None,
+                            providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+
+    class Session:
+        def __init__(self, path, providers=None):
+            pass
+
+        def get_inputs(self):
+            return [SimpleNamespace(name="input", shape=[None, 448, 448, 3])]
+
+        def get_providers(self):
+            return state.providers
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", SimpleNamespace(InferenceSession=Session))
+    real_import = builtins.__import__
+
+    def spy(name, *a, **k):
+        if name in ("torch", "onnxruntime"):
+            state.imports.append(name)
+            if name == state.broken:
+                raise OSError("a DLL is missing")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", spy)
+    return state
+
+
+def test_wd_tagger_loads_torch_before_onnxruntime(fake_wd):
+    from core.captioner import WDTagger
+    WDTagger(fake_wd.dir)
+    assert fake_wd.imports[:2] == ["torch", "onnxruntime"]
+
+
+def test_wd_tagger_reports_gpu(fake_wd):
+    from core.captioner import WDTagger
+    assert WDTagger(fake_wd.dir).on_gpu is True
+
+
+def test_wd_tagger_reports_cpu_fallback(fake_wd):
+    from core.captioner import WDTagger
+    fake_wd.providers = ["CPUExecutionProvider"]
+    assert WDTagger(fake_wd.dir).on_gpu is False
+
+
+def test_wd_tagger_still_loads_when_torch_is_broken(fake_wd):
+    from core.captioner import WDTagger
+    fake_wd.providers, fake_wd.broken = ["CPUExecutionProvider"], "torch"
+    assert WDTagger(fake_wd.dir).on_gpu is False
+    assert "torch" in fake_wd.imports
+
+
 @pytest.mark.skipif(os.environ.get("SORTER_SLOW") != "1" or not Path(PROMPTGEN_DEFAULT_DIR).is_dir(),
                     reason="set SORTER_SLOW=1 with the PromptGen model on disk")
 def test_promptgen_real_smoke():
