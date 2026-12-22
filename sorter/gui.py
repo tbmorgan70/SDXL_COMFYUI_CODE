@@ -51,6 +51,9 @@ from sorters.dataset_builder import (CAPTION_FORMATS, DatasetSettings, PROMPTGEN
                                      load_manifest, safe_dataset_name)
 from core.captioner import (MIN_FREE_VRAM_GB, download_wd, free_vram_gb, wd_download_size,
                             wd_present)
+from sorters.tag_sorter import (DEFAULT_OUTPUT_NAME as TAG_OUTPUT_NAME, GROUPS as TAG_GROUPS, TAG_MODEL,
+                                default_tagger, eligible_rows, tag_missing)
+from tag_preview_window import TagPreviewWindow
 from sorters.civitai_prep import CivitaiPrep
 from core.prompt_scrubber import ensure_user_rules, DEFAULT_RULES_NAME
 from version import VERSION as SORTER_VERSION
@@ -906,7 +909,7 @@ class SorterGUI(ctk.CTk):
         self.mode_menu = ctk.CTkOptionMenu(
             mode_inner, 
             variable=self.mode_var,
-            values=["Sort by Checkpoint", "Sort by LoRA Stack", "Search & Sort", "Sort by Color", "Flatten Images", "Extract Images", "AI Upscale", "Manual Sort (Triage)", "Manual Crop", "Find Duplicates", "Dataset Builder", "Civitai Prep", "Generate Metadata", "View Session Logs"],
+            values=["Sort by Checkpoint", "Sort by LoRA Stack", "Search & Sort", "Sort by Color", "Sort by Tag", "Flatten Images", "Extract Images", "AI Upscale", "Manual Sort (Triage)", "Manual Crop", "Find Duplicates", "Dataset Builder", "Civitai Prep", "Generate Metadata", "View Session Logs"],
             command=self._switch_mode
         )
         self.mode_menu.pack(side="left", padx=(10, 0))
@@ -920,6 +923,7 @@ class SorterGUI(ctk.CTk):
         self.lora_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.search_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.color_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
+        self.tag_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.flatten_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.extract_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
         self.manual_frame = ctk.CTkFrame(self.forms_frame, corner_radius=10)
@@ -936,6 +940,7 @@ class SorterGUI(ctk.CTk):
         self._build_lora_form()
         self._build_search_form()
         self._build_color_form()
+        self._build_tag_form()
         self._build_flatten_form()
         self._build_extract_form()
         self._build_manual_form()
@@ -1193,6 +1198,36 @@ class SorterGUI(ctk.CTk):
                                  text_color="#aaa", font=ctk.CTkFont(size=11))
         info_label.pack(padx=15, pady=(5, 15))
     
+    def _build_tag_form(self):
+        """Build the Sort by Tag form."""
+        self._tag_factory = default_tagger
+        f = self.tag_frame
+        src_row = ctk.CTkFrame(f)
+        src_row.pack(fill="x", padx=15, pady=(15, 5))
+        ctk.CTkButton(src_row, text="📁 Select Source Directory",
+                      command=lambda: self._choose_directory("source")).pack(side="left")
+        self.tag_src_label = ctk.CTkLabel(src_row, text="No folder selected", text_color="#888")
+        self.tag_src_label.pack(side="left", padx=(10, 0))
+
+        self.tag_out_entry = self._output_row(f, f"'{TAG_OUTPUT_NAME}' inside the source folder")
+
+        opts = ctk.CTkFrame(f)
+        opts.pack(fill="x", padx=15, pady=5)
+        ctk.CTkLabel(opts, text="Sort by:").pack(side="left")
+        self.tag_group_var = ctk.StringVar(value=next(iter(TAG_GROUPS)))
+        self.tag_group_menu = ctk.CTkOptionMenu(opts, variable=self.tag_group_var, values=list(TAG_GROUPS))
+        self.tag_group_menu.pack(side="left", padx=(10, 20))
+        self.tag_move_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(opts, text="Move files", variable=self.tag_move_var).pack(side="left")
+
+        ctk.CTkLabel(
+            f,
+            text="🏷️ Sorts by what is in the picture, subfolders included. Pictures are tagged once (GPU), then\n"
+                 "you see every folder with thumbnails before anything is copied or moved. Weak matches go to\n"
+                 "Unsure. Shape and Size need no tagging.",
+            text_color="#aaa", font=ctk.CTkFont(size=11), justify="left",
+        ).pack(padx=15, pady=(5, 15), anchor="w")
+
     def _build_flatten_form(self):
         """Build flatten images form"""
         # Source directory
@@ -2074,37 +2109,55 @@ class SorterGUI(ctk.CTk):
         self._dataset_save_settings()
         folders = list(self.dataset_folders)
 
-        if settings.tagger == "wd" and not wd_present():
-            self._dataset_ask_wd(settings, folders)
-            return
-        self._dataset_check_gpu(settings, folders)
+        def without_wd(error) -> None:
+            if error is not None:
+                messagebox.showerror("Dataset Builder",
+                                     f"Couldn't download the WD tagger: {error}\n\n"
+                                     "Using PromptGen tags for this run.")
+            # PromptGen tags for this run only; the saved choice stays
+            self._dataset_check_gpu(replace(settings, tagger="promptgen"), folders)
 
-    def _dataset_ask_wd(self, settings, folders) -> None:
-        """Look the download size up on a worker (it's a network call), then ask."""
-        progress_window = ProgressWindow(self, "Checking the WD tagger")
-        progress_window.enqueue(("operation", "Checking download size…"))
+        if settings.tagger == "wd":
+            self._ensure_wd(title, lambda: self._dataset_check_gpu(settings, folders), without_wd)
+        else:
+            self._dataset_check_gpu(settings, folders)
 
-        def run():
-            try:
-                size = f" ({wd_download_size() / 1e9:.1f} GB)"
-            except Exception:
-                size = ""
-            self.after(0, self._dataset_wd_question, progress_window, settings, folders, size)
+    # ------------------------------------------------------------------ WD tagger and GPU questions
 
-        Thread(target=run, daemon=True).start()
-
-    def _dataset_wd_question(self, progress_window, settings, folders, size) -> None:
+    @staticmethod
+    def _close_progress(progress_window) -> None:
         try:
             progress_window.destroy()
         except Exception:
             pass
-        if messagebox.askyesno("Dataset Builder", f"Download the WD tagger{size} from Hugging Face?"):
-            self._dataset_download_wd(settings, folders)
-            return
-        # No: PromptGen tags for this run only; the saved choice stays
-        self._dataset_check_gpu(replace(settings, tagger="promptgen"), folders)
 
-    def _dataset_download_wd(self, settings, folders) -> None:
+    def _ensure_wd(self, title, on_ready, on_unavailable) -> None:
+        """Call on_ready() once the WD tagger is on disk, asking before downloading it.
+        on_unavailable(error) when it can't be had; error is None when the user said no."""
+        if wd_present():
+            on_ready()
+            return
+        progress_window = ProgressWindow(self, "Checking the WD tagger")
+        progress_window.enqueue(("operation", "Checking download size…"))
+
+        def run():
+            # Look the download size up on a worker: it's a network call
+            try:
+                size = f" ({wd_download_size() / 1e9:.1f} GB)"
+            except Exception:
+                size = ""
+            self.after(0, ask, size)
+
+        def ask(size):
+            self._close_progress(progress_window)
+            if messagebox.askyesno(title, f"Download the WD tagger{size} from Hugging Face?"):
+                self._download_wd(on_ready, on_unavailable)
+            else:
+                on_unavailable(None)
+
+        Thread(target=run, daemon=True).start()
+
+    def _download_wd(self, on_ready, on_unavailable) -> None:
         progress_window = ProgressWindow(self, "Downloading the WD tagger")
 
         def run():
@@ -2114,45 +2167,52 @@ class SorterGUI(ctk.CTk):
                     ("operation", f"Downloading {name}…")))
             except Exception as e:
                 error = e
-            self.after(0, self._dataset_wd_downloaded, progress_window, settings, folders, error)
+            self.after(0, finished, error)
+
+        def finished(error):
+            self._close_progress(progress_window)
+            if error is None:
+                on_ready()
+            else:
+                on_unavailable(error)
 
         Thread(target=run, daemon=True).start()
 
-    def _dataset_wd_downloaded(self, progress_window, settings, folders, error) -> None:
-        try:
-            progress_window.destroy()
-        except Exception:
-            pass
-        if error is not None:
-            messagebox.showerror("Dataset Builder",
-                                 f"Couldn't download the WD tagger: {error}\n\n"
-                                 "Using PromptGen tags for this run.")
-            settings = replace(settings, tagger="promptgen")
-        self._dataset_check_gpu(settings, folders)
-
-    def _dataset_check_gpu(self, settings, folders) -> None:
+    @staticmethod
+    def _gpu_ok(title, doing) -> bool:
+        """Ask before running a model on the CPU or with little graphics memory free."""
         free = free_vram_gb()
         if free is None:
-            question = "No NVIDIA GPU found — captioning will run on the CPU and be slow. Continue?"
+            question = f"No NVIDIA GPU found — {doing} will run on the CPU and be slow. Continue?"
         elif free < MIN_FREE_VRAM_GB:
             question = (f"Only {free:.1f} GB of graphics memory is free "
                         "(ComfyUI may be running). Continue anyway?")
         else:
-            question = None
-        if question and not messagebox.askyesno("Dataset Builder", question):
-            return
-        self._dataset_start(settings, folders)
+            return True
+        return bool(messagebox.askyesno(title, question))
 
-    def _dataset_start(self, settings, folders) -> None:
+    def _open_index(self):
+        """The image index, or None when it is damaged and the user keeps it."""
         try:
-            index = ImageIndex(DUP_INDEX_PATH)
+            return ImageIndex(DUP_INDEX_PATH)
         except IndexCorrupt:
             if not messagebox.askyesno(
                     "Damaged index",
                     "The image index is damaged. Move it aside and build a new one?"):
-                return
+                return None
             rebuild_index(DUP_INDEX_PATH)
-            index = ImageIndex(DUP_INDEX_PATH)
+            return ImageIndex(DUP_INDEX_PATH)
+
+    # ------------------------------------------------------------------ Dataset Builder run
+
+    def _dataset_check_gpu(self, settings, folders) -> None:
+        if self._gpu_ok("Dataset Builder", "captioning"):
+            self._dataset_start(settings, folders)
+
+    def _dataset_start(self, settings, folders) -> None:
+        index = self._open_index()
+        if index is None:
+            return
 
         progress_window = ProgressWindow(self, "Building Dataset")
         started = []
@@ -2631,6 +2691,8 @@ class SorterGUI(ctk.CTk):
                     self.search_src_label.configure(text=os.path.basename(directory))
                 elif self.mode_var.get() == "Sort by Color":
                     self.color_src_label.configure(text=os.path.basename(directory))
+                elif self.mode_var.get() == "Sort by Tag":
+                    self.tag_src_label.configure(text=directory)
                 elif self.mode_var.get() == "Flatten Images":
                     self.flatten_src_label.configure(text=os.path.basename(directory))
                 elif self.mode_var.get() == "Sort by LoRA Stack":
@@ -2675,7 +2737,7 @@ class SorterGUI(ctk.CTk):
     def _switch_mode(self, choice=None):
         """Switch between different sorting modes"""
         # Hide all frames
-        for frame in [self.checkpoint_frame, self.lora_frame, self.search_frame, self.color_frame, self.flatten_frame, self.extract_frame, self.upscale_frame, self.manual_frame, self.crop_frame, self.dup_frame, self.dataset_frame, self.civitai_frame, self.metadata_frame, self.logs_frame]:
+        for frame in [self.checkpoint_frame, self.lora_frame, self.search_frame, self.color_frame, self.tag_frame, self.flatten_frame, self.extract_frame, self.upscale_frame, self.manual_frame, self.crop_frame, self.dup_frame, self.dataset_frame, self.civitai_frame, self.metadata_frame, self.logs_frame]:
             frame.pack_forget()
         
         # Show selected frame
@@ -2692,6 +2754,10 @@ class SorterGUI(ctk.CTk):
         elif mode == "Sort by Color":
             self.color_frame.pack(fill="x", padx=0, pady=0)
             self.log_message("🌈 Color sorting mode selected")
+        elif mode == "Sort by Tag":
+            self.tag_frame.pack(fill="x", padx=0, pady=0)
+            self.tag_src_label.configure(text=self.source_dir or "No folder selected")
+            self.log_message("🏷️ Tag sorting mode selected")
         elif mode == "Flatten Images":
             self.flatten_frame.pack(fill="x", padx=0, pady=0)
             self.log_message("📂 Flatten images mode selected")
@@ -2742,6 +2808,8 @@ class SorterGUI(ctk.CTk):
             self.search_and_sort()
         elif mode == "Sort by Color":
             self.sort_by_color()
+        elif mode == "Sort by Tag":
+            self.sort_by_tag()
         elif mode == "Flatten Images":
             self.flatten_images()
         elif mode == "Extract Images":
@@ -3031,6 +3099,143 @@ class SorterGUI(ctk.CTk):
         
         Thread(target=run_search, daemon=True).start()
     
+    # ------------------------------------------------------------------ Sort by Tag
+
+    def sort_by_tag(self) -> None:
+        """Index the folder, tag what's missing, then open the preview."""
+        title = "Sort by Tag"
+        if not self.source_dir or not os.path.isdir(self.source_dir):
+            messagebox.showerror(title, "Please select a source folder first.")
+            return
+        source = os.path.abspath(self.source_dir)
+        output = os.path.abspath(self._output_root(self.tag_out_entry) or os.path.join(source, TAG_OUTPUT_NAME))
+        if os.path.normcase(output) == os.path.normcase(source):
+            messagebox.showerror(title, "The output folder can't be the source folder itself. "
+                                        "Leave it blank or choose another one.")
+            return
+        group, move = TAG_GROUPS[self.tag_group_var.get()], self.tag_move_var.get()
+        index = self._open_index()
+        if index is None:
+            return
+
+        def scan(progress_window, progress):
+            stats = index.scan([source], progress=progress,
+                               cancel=lambda: self._dup_should_cancel(progress_window))
+            self.after(0, self.log_message,
+                       f"🏷️ Indexed {stats.found} images ({stats.hashed} read, {stats.cached} from cache, "
+                       f"{stats.errors} unreadable)")
+            if stats.cancelled:
+                return None
+            rows = eligible_rows(index.rows([source]), source, output)
+            return rows, self._tag_read(index, rows, group)
+
+        def scanned(found):
+            if found is None:
+                self.log_message("🏷️ Stopped while indexing; run it again to continue.")
+                return
+            rows, tags = found
+            if not rows:
+                messagebox.showinfo(title, "No images to sort in that folder.")
+                return
+
+            def preview(tags):
+                TagPreviewWindow(self, index, rows, tags, group, output, move, self.log_message,
+                                 self._tag_open_triage)
+
+            missing = len({r.pixel_sha256 for r in rows} - set(tags)) if group.needs_tags else 0
+            if not missing:
+                preview(tags)
+                return
+
+            def unavailable(error):
+                if error is not None:
+                    messagebox.showerror(title, f"Couldn't download the WD tagger: {error}")
+                self.log_message("🏷️ The WD tagger is not downloaded, so nothing was sorted. "
+                                 "Shape and Size work without it.")
+
+            def ready():
+                if self._gpu_ok(title, "tagging"):
+                    self._tag_run(index, rows, group, preview)
+
+            self._ensure_wd(title, ready, unavailable)
+
+        self._tag_work("Indexing images…", scan, scanned)
+
+    @staticmethod
+    def _tag_read(index, rows, group) -> dict:
+        if not group.needs_tags:
+            return {}
+        return index.tags_for([r.pixel_sha256 for r in rows], TAG_MODEL,
+                              only=[tag for _folder, tags in group.folders for tag in tags])
+
+    def _tag_run(self, index, rows, group, preview) -> None:
+        def tag(progress_window, progress):
+            def loaded(on_gpu):
+                if not on_gpu:
+                    warning = "⚠ The tagger is running on the CPU, which is much slower than the GPU."
+                    progress_window.enqueue(("log", warning))
+                    self.after(0, self.log_message, warning)
+
+            stats = tag_missing(index, rows, self._tag_factory, progress=progress,
+                                cancel=lambda: self._dup_should_cancel(progress_window), on_loaded=loaded)
+            return stats, ({} if stats.cancelled else self._tag_read(index, rows, group))
+
+        def tagged(found):
+            stats, tags = found
+            for path, reason in stats.failed[:20]:
+                self.log_message(f"  ⚠ Couldn't tag {Path(path).name}: {reason}")
+            if len(stats.failed) > 20:
+                self.log_message(f"  ⚠ …and {len(stats.failed) - 20} more")
+            if stats.cancelled:
+                total = len({r.pixel_sha256 for r in rows})
+                self.log_message(f"🏷️ Stopped: {stats.cached + stats.tagged} of {total} pictures are tagged. "
+                                 "Run it again to continue from there.")
+                return
+            self.log_message(f"🏷️ Tagged {stats.tagged} pictures ({stats.cached} already tagged, "
+                             f"{len(stats.failed)} failed)")
+            preview(tags)
+
+        self._tag_work("Tagging pictures…", tag, tagged)
+
+    def _tag_work(self, operation, work, done) -> None:
+        """Run work(progress_window, progress) on a worker thread, then done(result) on this one."""
+        progress_window = ProgressWindow(self, "Sort by Tag")
+        progress_window.protocol("WM_DELETE_WINDOW", progress_window.on_cancel)
+        progress_window.enqueue(("operation", operation))
+        started = time.monotonic()
+
+        def progress(count, total, name):
+            eta = eta_text(count, total, time.monotonic() - started)
+            progress_window.enqueue(("progress", (count, total, f"{eta} · {name}" if eta else name)))
+
+        def finish(result, error):
+            self._close_progress(progress_window)
+            if error is None:
+                done(result)
+                return
+            self.log_message(f"⚠ Sort by Tag failed: {error}")
+            messagebox.showerror("Sort by Tag", f"Something went wrong:\n{error}")
+
+        def run():
+            result = error = None
+            try:
+                result = work(progress_window, progress)
+            except Exception as e:
+                error = str(e) or type(e).__name__
+                self.logger.log_error(f"Sort by Tag failed: {error}", self.source_dir, "Sort by Tag")
+            self.after(0, finish, result, error)
+
+        Thread(target=run, daemon=True).start()
+
+    def _tag_open_triage(self, folder, bucket_names) -> None:
+        """Finish the Unsure folder by hand; the buckets are the folders just written."""
+        sorter = ManualSorter(self.logger, folder, bucket_names or ["Keep"])
+        sorter.dest_root = Path(folder).parent
+        if not sorter.images:
+            messagebox.showinfo("Sort by Tag", "The Unsure folder is empty.")
+            return
+        TriageWindow(self, sorter, self.log_message, crop_defaults=self._crop_defaults())
+
     def sort_by_color(self):
         """Sort images by color - matches main.py"""
         if not self.source_dir:
