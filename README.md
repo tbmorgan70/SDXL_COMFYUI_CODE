@@ -1,7 +1,9 @@
 # 🎯 SDXL ComfyUI Code - Complete Toolkit
 **The ultimate collection of tools for managing, sorting, and optimizing AI image generation workflows.**
 
-> 🆕 **Version 3.8 - Sorter 3.7.3** (November 2026): Find Duplicates, Manual Crop at exact preset sizes, Civitai Prep that reads custom-sampler workflows (Krea2, Flux), and AI Upscale with your ComfyUI models — all inside the main Sorter. 3.7.1/3.7.2 make Sort by Checkpoint use the checkpoint that actually ran, not pieces of the filename. 3.7.3 adds output folders for Manual Sort/Crop and starred crop sizes.
+> 🆕 **Version 3.13 - Sorter 3.11** (December 2026): Sort by Tag — sort by framing, pose, setting, hair color, medium, shape or size, with a preview before anything is copied or moved.
+>
+> **Version 3.8 - Sorter 3.7.3** (November 2026): Find Duplicates, Manual Crop at exact preset sizes, Civitai Prep that reads custom-sampler workflows (Krea2, Flux), and AI Upscale with your ComfyUI models — all inside the main Sorter. 3.7.1/3.7.2 make Sort by Checkpoint use the checkpoint that actually ran, not pieces of the filename. 3.7.3 adds output folders for Manual Sort/Crop and starred crop sizes.
 
 📚 **[Knowledge Index](KNOWLEDGE_INDEX.md)** | 📋 **[Version Info](VERSION.md)** | 🔀 **[Git Workflow](GIT_WORKFLOW.md)** | 🗺️ **[Roadmap](ROADMAP.md)**
 
@@ -9,10 +11,11 @@
 
 This unified repository contains these tools:
 
-### 1. **🎯 Main Sorter v3.6** (`sorter/`) - *Production Ready*
+### 1. **🎯 Main Sorter v3.11** (`sorter/`) - *Production Ready*
 - **Advanced ComfyUI Image Organizer**
 - Sort by Base Checkpoint (SDXL, Pony, etc.)
 - **v3.6** ✂️ Manual Crop - Fixed frame at exact preset sizes, image floats underneath; press C in Triage, Tab cycles sizes, O flips orientation
+- **v3.11** 🏷️ Sort by Tag - Framing, pose, setting, hair color, medium, shape or size, with a preview first
 - **v3.10** 📚 Dataset Builder - Review grid, PromptGen captions with style words stripped and a trigger word, writes a LoRA training folder
 - **v3.7** 🔍 Find Duplicates - Identical copies and look-alikes across folders; keeps the highest-resolution copy; restorable trash
 - **v3.5** 🔍 AI Upscale - Your ComfyUI upscale models on the GPU, to a target long edge, metadata kept
@@ -47,7 +50,7 @@ This unified repository contains these tools:
 
 ## 🚀 Quick Start Guide
 
-### **Recommended: Sorter 3.6 (Most Users)**
+### **Recommended: Sorter 3.11 (Most Users)**
 ```bash
 # Navigate to the main sorter
 cd sorter/
@@ -80,7 +83,7 @@ pip install -r sorter/requirements.txt        # For the Sorter
 ### **📁 Repository Structure**
 ```
 SDXL_COMFYUI_CODE/
-├── 🎯 sorter/                 # Main Sorter 3.6 (Production)
+├── 🎯 sorter/                 # Main Sorter 3.11 (Production)
 │   ├── gui.py                 # GUI interface
 │   ├── main.py                # CLI interface
 │   ├── core/                  # Core sorting logic
@@ -101,6 +104,7 @@ SDXL_COMFYUI_CODE/
 | **Group images by LoRA combinations** | `sorter/` | LoRA Stack sorting |
 | **Extract metadata without moving files** | `sorter/` | Metadata-only mode |
 | **Organize by colors and metadata** | `sorter/` | Full feature set, visual previews |
+| **Organize by framing, pose, setting or hair** | `sorter/` → Sort by Tag | Tagged once, preview before copying |
 | **Prep images for Civitai upload** | `sorter/` → Civitai Prep | Resources auto-detected on upload |
 | **Crop to exact training/print sizes** | `sorter/` → Manual Crop | Fixed frame, metadata kept |
 | **Upscale with ComfyUI models** | `sorter/` → AI Upscale | GPU, VRAM-aware tiling |

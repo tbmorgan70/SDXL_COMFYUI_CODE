@@ -1,6 +1,6 @@
 # 🗺️ Development Roadmap - Unified Repository
 
-## 🎯 Current Status (v3.12, Sorter 3.10.0, Modular Builder 3.0 — December 2026)
+## 🎯 Current Status (v3.13, Sorter 3.11.0, Modular Builder 3.0 — December 2026)
 - ✅ Repository consolidation complete
 - ✅ Clean folder structure implemented
 - ✅ Sorter 3.0 production ready (Extract Images, Manual Sort/Triage, HSV color engine)
@@ -19,6 +19,8 @@
 - ✅ People mode for Sort by Color (3.9): skin ignored, white rooms → White, close-ups in black → Black
 - ✅ Dataset Builder slice 1 (3.10): review grid, PromptGen/WD captions, style rules, trigger word, training
   folder with manifest
+- ✅ Sort by Tag slice 1 (3.11): framing, pose, setting, hair color, medium, shape, size; preview with a Certainty
+  slider; Unsure opens in Triage
 - ✅ Modular Builder 3.0 (repo 3.12): packs by slot/theme, recipe order, theme/tag filter, save batch to the
   ComfyUI prompt file
 - ✅ HTML builders available
@@ -26,6 +28,14 @@
 - 🗑️ CivitAI converter removed; standalone ImageExtractor deprecated
 
 ## ⏭️ Next Up
+
+- [ ] **Try Sort by Tag on a real folder** and note which groups file well. On 200 random library pictures at 35%
+  certainty, Unsure got 160 for Framing, 115 for Pose, 112 for Setting, 87 for Hair Color and 38 for Medium
+- [ ] Sort by Tag slice 2 ([spec](docs/superpowers/specs/2026-12-22-sort-by-tag-design.md)): your own rules
+  ("these tags → this folder") and two-level sorts (Setting inside Medium)
+- [ ] Sort by Tag slice 3: light and tone (dark, bright, high contrast, soft) measured from the pixels
+- [ ] **Slow Dataset Builder captioning**: past runs took about 8.6 s per picture, against the ~2 s expected for
+  PromptGen; cause unknown
 
 - [ ] **Modular Builder 3.0 in real use**: build recipes, point Save batch at the ComfyUI prompt file
 - [ ] **Retire the legacy modular page** (`modular_prompt_builder.html`) and `modular_builder/categories/` once
@@ -41,7 +51,6 @@
 
 - [ ] **Try the Dataset Builder on a real style set** (Sirens_pinups_david_wright, pulp_motels) and grow
   `style_rules.txt`
-- [ ] **First WD tagger use**: the download and ONNX path are untested (nothing was downloaded in development)
 - [ ] Dataset Builder known gaps (small, from the 3.10 review):
   - re-opening restores a saved crop even if the source image was replaced since (captions are pixel-checked, crops aren't);
     a malformed crop in `dataset.json` raises instead of being ignored

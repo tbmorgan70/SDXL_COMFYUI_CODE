@@ -2,6 +2,33 @@
 
 All notable changes to the Sorter project will be documented in this file.
 
+## [3.11.0] - 2026-12-22 - Sort by Tag
+
+### ✨ Added
+
+- **🏷️ Sort by Tag** mode: sort a folder (subfolders included) by what is in the pictures. Choose **Framing**,
+  **Pose**, **Setting**, **Hair Color** or **Medium** (from WD tagger tags), or **Shape** or **Size** (no tagging).
+  - **Pictures are tagged once.** Tags are kept in `image_index.db`, so another sort of the same folder starts
+    straight away. Stop keeps what is done; the next run continues from there.
+  - **Preview before anything is touched**: every folder with its count, thumbnails with the tag and score, and
+    a tick box per folder. The **Certainty** slider (15–60%) re-files everything at once, without re-tagging.
+  - Pictures below the certainty go to **Unsure**, which opens in Triage with the four fullest folders as
+    buckets. Unsure starts ticked when copying and unticked when moving.
+  - **Never overwrites**: a taken name gets `_2`, `_3`, ...; a same-name `.txt` goes along. Copying again skips
+    files that are already there. Every file is listed in `tag_sort_log.csv` in the output folder.
+  - Free space is checked first. The default output is `tag_sorted` inside the source folder, and it is never
+    read as a source.
+
+### 🔧 Changed
+
+- The WD tagger uses the GPU when it runs on its own. Before, it only did so when PromptGen had loaded first,
+  and otherwise fell back to the CPU without saying so. A CPU run is now reported in the log.
+
+### 🐛 Fixed
+
+- When a file couldn't be copied or moved, every sort mode logged "cannot access local variable 'operation'"
+  or a bare "Failed to copy file" instead of the real reason (disk full, file in use, ...).
+
 ## [3.10.0] - 2026-12-06 - Dataset Builder
 
 ### ✨ Added

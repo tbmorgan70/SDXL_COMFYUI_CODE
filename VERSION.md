@@ -1,16 +1,22 @@
 # 📌 Version Information
 
-**Last Updated:** December 13, 2026
+**Last Updated:** December 22, 2026
 
 ---
 
-## 🎯 Repository Version: 3.12.0
+## 🎯 Repository Version: 3.13.0
 
-**Release Date:** December 13, 2026  
+**Release Date:** December 22, 2026  
 **Status:** ✅ Released  
-**Codename:** "Packs & Recipes"
+**Codename:** "Sort by Tag"
 
-### What's New in 3.12:
+### What's New in 3.13:
+- ✅ **Sorter 3.11** — Sort by Tag: framing, pose, setting, hair color, medium, shape or size; pictures are tagged
+  once, every folder is previewed before copying or moving, and weak matches go to Unsure (opens in Triage)
+- ✅ The WD tagger uses the GPU when it runs on its own; failed copies and moves now log the real reason
+- ✅ Design and plan: [docs/superpowers/specs/2026-12-22-sort-by-tag-design.md](docs/superpowers/specs/2026-12-22-sort-by-tag-design.md), [docs/superpowers/plans/2026-12-22-sort-by-tag.md](docs/superpowers/plans/2026-12-22-sort-by-tag.md)
+
+### What Was New in 3.12:
 - ✅ **Modular Builder 3.0** — new page with a draggable recipe order, theme/tag filter, ★ all-packs pools,
   locks, saved recipes, and **Save batch straight to the `.txt` ComfyUI reads**
 - ✅ Prompt pieces reorganised into `modular_builder/packs/<slot>/<theme>[.<variant>].csv` by a reviewable
@@ -19,7 +25,7 @@
 
 ### What Was New in 3.11:
 - ✅ **Sorter 3.10** — Dataset Builder: folders → review grid (near-duplicate, small and watermark warnings, Manual Crop) → PromptGen captions with style words stripped and a trigger word → numbered image + `.txt` training folder
-- ✅ Optional WD tagger (untested until its first download) and a per-dataset `style_rules.txt`
+- ✅ Optional WD tagger and a per-dataset `style_rules.txt`
 - ✅ Design and plan: [docs/superpowers/specs/2026-12-06-dataset-builder-design.md](docs/superpowers/specs/2026-12-06-dataset-builder-design.md), [docs/superpowers/plans/2026-12-06-dataset-builder.md](docs/superpowers/plans/2026-12-06-dataset-builder.md)
 
 ### What Was New in 3.10:
@@ -102,10 +108,10 @@
 
 ## 🛠️ Component Versions
 
-### Main Sorter - **v3.9.0** ✅ Production Ready
+### Main Sorter - **v3.11.0** ✅ Production Ready
 **Location:** `sorter/`  
 **Status:** Active Development  
-**Last Updated:** December 5, 2026
+**Last Updated:** December 22, 2026
 
 #### Features:
 - Sort by Base Checkpoint (SDXL, Pony, etc.)
@@ -119,10 +125,14 @@
 - Civitai Prep — resource hashes for auto-detection on upload (v3.1)
 - AI Upscale with ComfyUI upscale models (v3.5)
 - Manual Crop at exact preset sizes (v3.6)
+- Dataset Builder — review grid, captions, LoRA training folder (v3.10)
+- Sort by Tag — framing, pose, setting, hair color, medium, shape, size, previewed first (v3.11)
 - Search & Sort by Metadata
 - Both GUI and CLI interfaces
 
 #### Recent Changes:
+- **v3.11:** Sort by Tag; WD tagger on the GPU by itself; failed copies log the real reason
+- **v3.10:** Dataset Builder
 - **v3.6.x:** Manual Crop (fixed frame, metadata-preserving copies, AI upscale of the region); Tab/O size keys; custom-sampler workflow tracing; "ER SDE" sampler label
 - **v3.5:** AI Upscale mode (ComfyUI models via spandrel, VRAM-aware tiling); Extract AI-upscales too-small crops
 - **v3.4.x:** Self-describing output folders; upscaler-as-checkpoint fix; VAE attachment on Civitai; robust launcher

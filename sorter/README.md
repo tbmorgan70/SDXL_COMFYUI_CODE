@@ -12,6 +12,7 @@
 - **🔍 Find Duplicates (3.7)** — scan the folders you pick, review identical copies in bulk and look-alikes in pre-ticked pages, keep the highest-resolution copy; extras go to a restorable `_duplicates_trash`
 - **✂️ Manual Crop (3.6)** — press C in Triage (or use the Manual Crop mode): a fixed frame at an exact preset size with the image floating underneath; drag, scroll, Enter saves a metadata-preserving copy to `cropped__<W>x<H>/`
 - **📚 Dataset Builder (3.10)** — folders → review grid → captions with style words stripped and a trigger word → a LoRA training folder of numbered images + `.txt` files
+- **🏷️ Sort by Tag (3.11)** — sort by framing, pose, setting, hair color, medium, shape or size; see every folder in a preview before anything is copied or moved
 - **🧍 People mode for Sort by Color (3.9)** — ignores skin so photos of people sort by clothes and room instead of Brown; white rooms go White, close-ups in black go Black
 - **🌈 Color engine rewrite** — HSV pixel voting with chromatic priority; dark images classify correctly and four intuitive sliders replace the old dark threshold
 
@@ -68,6 +69,20 @@ python main.py
 - Four sliders: Black level, White level, Color purity, Neutral dominance
 - **🧍 People mode** — leaves skin out of the vote, so photos of people sort by clothes and surroundings
 
+### 🏷️ Sort by Tag ✨ *NEW in 3.11!*
+Sorts a folder, subfolders included, by what is in the pictures.
+1. Pick the source folder, what to **Sort by**, and **Move files** if you don't want copies. The output is
+   `tag_sorted` inside the source folder unless you choose another.
+2. **Framing, Pose, Setting, Hair Color** and **Medium** use the WD tagger (about 0.15 s per picture on an RTX 4060
+   card; it asks before its one-time 1.3 GB download). Pictures are tagged once and remembered. **Shape** and
+   **Size** need no tagging.
+3. **Preview**: folders with counts on the left, thumbnails with tag and score on the right. Move **Certainty** to
+   be stricter or looser, untick folders you don't want, then **Copy** or **Move**.
+4. **Unsure** holds everything below the certainty, and pictures the group doesn't fit (a landscape has no
+   framing). Lower Certainty to shrink it, or finish it by hand with **Open Unsure in Triage**.
+
+Nothing is overwritten, and `tag_sort_log.csv` in the output folder lists where every file came from and went.
+
 ### 📂 Flatten Image Folders
 - Consolidates nested folders into one directory
 - Smart duplicate handling with automatic renaming
@@ -97,7 +112,7 @@ Builds a LoRA training folder from one or more image folders. Sources are only r
    again); **Reject** unticks. Keys: arrows, Space, C.
 3. **Caption kept images**: Florence-2 PromptGen from your ComfyUI `models\LLM` folder (no download) on a
    background thread; results are cached, so re-opening is instant. Optional WD tagger (tags only, with
-   scores): the first use shows its download size and asks. It is untested until that first download.
+   scores): the first use shows its download size and asks.
 4. **Caption formats**: *Tags + sentence* (default), *Tags* (Illustrious/Pony-style), *Sentence*.
 5. **Style rules**: `style_rules.txt` in the dataset folder (copied from `style_rules.default.txt`; **Edit
    style rules** opens Notepad) removes words that describe the style (vintage, illustration, pin-up, ...)

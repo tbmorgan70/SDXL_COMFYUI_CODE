@@ -1,7 +1,7 @@
-# Sorter 3.10.0 - Dataset Builder
-VERSION = "3.10.0"
-BUILD_DATE = "2026-12-06"
-DESCRIPTION = "Advanced ComfyUI Image Organizer - Dataset Builder (3.10.0)"
+# Sorter 3.11.0 - Sort by Tag
+VERSION = "3.11.0"
+BUILD_DATE = "2026-12-22"
+DESCRIPTION = "Advanced ComfyUI Image Organizer - Sort by Tag (3.11.0)"
 
 # Features included in this build:
 FEATURES = [
@@ -30,7 +30,8 @@ FEATURES = [
     "Find Duplicates (Certain/Probable, highest-resolution keeper, restorable trash)",  # v3.7.0
     "Prompt Scrubber for Civitai Prep",           # v3.8.0
     "Sort by Color: People mode (skin ignored)",  # v3.9.0
-    "Dataset Builder (review grid, captions, trigger word, style rules)",  # NEW in v3.10.0!
+    "Dataset Builder (review grid, captions, trigger word, style rules)",  # v3.10.0
+    "Sort by Tag (framing, pose, setting, hair, medium, shape, size; preview first)",  # NEW in v3.11.0!
     "View Session Logs",
     "Modern GUI Interface",
     "Command Line Interface",
@@ -41,5 +42,5 @@ FEATURES = [
     "Empty Folder Cleanup"          # Enhanced in v2.4.0
 ]
 
-NOTES = ("Dataset Builder: pick folders, review a grid, caption with Florence-2 PromptGen (or the WD tagger), "
-         "strip style words, add a trigger word, write numbered image + .txt pairs for LoRA training.")
+NOTES = ("Sort by Tag: pick a folder and what to sort by, pictures are tagged once on the GPU, check every folder "
+         "in a preview, then copy or move. Weak matches go to Unsure, which opens in Triage.")
